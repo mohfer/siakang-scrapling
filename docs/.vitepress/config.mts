@@ -6,6 +6,16 @@ export default defineConfig({
   title: 'siakang-scrapling',
   description:
     'Python library for scraping Siakang Untirta — class schedules, study results and semesters — over pure HTTP.',
+  head: [
+    [
+      'script',
+      {
+        defer: '',
+        src: 'https://umami.mohfer.my.id/script.js',
+        'data-website-id': '1ab02fa8-cbb8-4d1c-b85c-7b93bdb8c964'
+      }
+    ]
+  ],
   themeConfig: {
     // https://vitepress.dev/reference/default-theme-config
     nav: [
