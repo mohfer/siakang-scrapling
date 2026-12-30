@@ -43,9 +43,9 @@ from siakang import SiakangClient
 with SiakangClient(email="xxx@student.untirta.ac.id", password="...") as client:
     # weekly class schedule for the active semester
     for course in client.get_schedule():
-        session = course["schedules"][0]
-        print(f"{course['code']} {course['name']} "
-              f"— {session['day']} {session['time']}")
+        session = course["schedules"][0] if course["schedules"] else None
+        when = f"{session['day']} {session['time']}" if session else "(no session parsed)"
+        print(f"{course['code']} {course['name']} — {when}")
 
     # study results for a specific semester
     result = client.get_grades(semester="20251")
@@ -85,10 +85,9 @@ print(response.to_dict())   # {"code": 200, "message": "Success", "data": [...]}
 | Code | Meaning |
 |---|---|
 | `200` | Success |
-| `400` | Usage error |
 | `401` | Wrong credentials or expired session |
 | `404` | Semester not found |
-| `500` | Unexpected internal error |
+| `500` | Client misuse or unexpected internal error |
 | `502` | Siakang server failure or page changed |
 
 ## API Overview
@@ -98,7 +97,7 @@ print(response.to_dict())   # {"code": 200, "message": "Success", "data": [...]}
 | `list_semesters()` | All semesters with codes, names, UUIDs and the active flag |
 | `get_schedule(semester?, detail?)` | Weekly class schedule; one row per course |
 | `get_grades(semester?)` | Study results with scores, letters, IP and IPK |
-| `get_detail(schedule_id, tab_keys?)` | Header card + selected tabs (default all) |
+| `get_detail(schedule_id, tab_keys?, kuliah_id?)` | Header card + selected tabs (default all) |
 | `get_biodata(tab_keys?)` | Profile/history tabs: biodata, riwayat, kurikulum, rencana studi, MBKM (default all) |
 
 Full parameter tables and output shapes:
@@ -113,6 +112,7 @@ Ready-made tools in [`examples/`](examples/) read credentials from `.env`
 cp .env.example .env                                # fill in EMAIL / PASSWORD / SEMESTER
 
 uv run python examples/scrape_schedule.py           # schedule, one line per course (--json for full output)
+uv run python examples/scrape_detail.py             # one course detail page (--tabs to pick)
 uv run python examples/scrape_grades.py             # study results
 uv run python examples/scrape_semester.py           # semester list
 uv run python examples/scrape_biodata.py            # biodata tabs (--tabs biodata mbkm to pick)

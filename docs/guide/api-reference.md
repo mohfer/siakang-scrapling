@@ -44,11 +44,11 @@ path, and it should never be committed to version control.
 
 | Method | What it returns | Source page |
 |---|---|---|
-| [`list_semesters()`](#list-semesters) | All semesters you can switch to | `/dashboard/list-semester` |
-| [`get_schedule()`](#get-schedule) | Your weekly class schedule | `/jadwal_perkuliahan` |
-| [`get_grades()`](#get-grades) | Study results: scores, letters, IP & IPK | `/hasil-studi` |
-| [`get_detail()`](#get-detail) | Everything about one course offering | `/jadwal_perkuliahan/detail/<id>` |
-| [`get_biodata()`](#get-biodata) | Your profile & history tabs (biodata, riwayat, kurikulum, MBKM, ...) | `/biodata-mahasiswa?tab=...` |
+| [`list_semesters()`](#list_semesters) | All semesters you can switch to | `/dashboard/list-semester` |
+| [`get_schedule()`](#get_schedule) | Your weekly class schedule | `/jadwal_perkuliahan` |
+| [`get_grades()`](#get_grades) | Study results: scores, letters, IP & IPK | `/hasil-studi` |
+| [`get_detail()`](#get_detail) | Everything about one course offering | `/jadwal_perkuliahan/detail/<id>` |
+| [`get_biodata()`](#get_biodata) | Your profile & history tabs (biodata, riwayat, kurikulum, MBKM, ...) | `/biodata-mahasiswa?tab=...` |
 
 All of them return **plain Python dictionaries** — no custom objects — so you
 can freely serialize them to JSON.
@@ -70,9 +70,9 @@ semesters = client.list_semesters()
 
 ```python
 [{
-    "code": "20261",                    # use this in get_schedule(semester=...)
+    "code": "20261",                    # str | None — use this in get_schedule(semester=...)
     "name": "2026/2027 Gasal",
-    "id": "019c0c58-a01f-...",          # internal UUID
+    "id": "019c0c58-a01f-...",          # internal UUID — str | None
     "active": True,                     # True = currently selected on your account
 }, ...]
 ```
@@ -97,17 +97,17 @@ rows = client.get_schedule(semester="20252")      # specific semester
 | Parameter | Type | Default | Description |
 |---|---|---|---|
 | `semester` | `str \| None` | `None` | Semester code from `list_semesters()` (`"code"` field). `None` keeps whatever semester is currently selected in this session. |
-| `detail` | `bool` | `False` | When `True`, every row also carries a `detail` object (see [get_detail](#get-detail)). Fetches all detail pages in parallel (up to [`PARALLEL_DETAIL_WORKERS`](#constants)) — measured ~2.9x faster than sequential. |
+| `detail` | `bool` | `False` | When `True`, every row also carries a `detail` object (see [get_detail](#get_detail)). Fetches all detail pages in parallel (up to [`PARALLEL_DETAIL_WORKERS`](#constants)) — measured ~2.9x faster than sequential. A failed course yields `detail={"url": None, "header": {}, "tabs": {}, "error": ..., "error_type": ...}` instead of raising; if *every* course fails, raises `SiakangUpstreamError`. |
 
 **Returns** a list of dicts, one per course:
 
 ```python
 [{
     "name": "Mata Kuliah Satu",       # course name
-    "code": "INF600001",              # course code (e.g. used as subject identifier)
-    "schedule_code": "2600000001",    # schedule/offering code shown on the site
-    "mode": "Offline",                # Offline / Online / Hybrid
-    "credits": 2,                     # SKS
+    "code": "INF600001",              # course code — str | None when absent
+    "schedule_code": "2600000001",    # schedule/offering code — str | None when absent
+    "mode": "Offline",                # Offline / Online / Hybrid — str | None when absent
+    "credits": 2,                     # SKS — int | None
     "schedules": [                    # one entry per weekly session
          {"day": "Senin", "time": "07:30 - 09:10",
           "room": "Ruang Kuliah Contoh 101"},
@@ -117,7 +117,7 @@ rows = client.get_schedule(semester="20252")      # specific semester
 }]
 ```
 
-Raises `SiakangNotFoundError` if the given `semester` code doesn't exist.
+An empty schedule returns `[]` (no raise). Raises `SiakangNotFoundError` if the given `semester` code doesn't exist.
 
 ## get_grades
 
@@ -129,7 +129,7 @@ result = client.get_grades()                  # current session's semester
 result = client.get_grades(semester="20251")  # specific semester
 ```
 
-**Parameters:** same `semester` behaviour as [get_schedule](#get-schedule).
+**Parameters:** same `semester` behaviour as [get_schedule](#get_schedule).
 
 **Returns:**
 
@@ -142,7 +142,7 @@ result = client.get_grades(semester="20251")  # specific semester
         "schedule_code": "2600000001",
         "name": "Mata Kuliah Satu",
         "code": "INF600001",
-        "credits": 2,
+        "credits": 2,                  # int | None
         "lecturers": ["Dosen Satu, S.T., M.T."],
         "score": 85.0,     # Nilai — None until published
         "letter": "B+",    # Mutu — None until published
@@ -170,7 +170,7 @@ detail = client.get_detail(sid, tab_keys=["jurnal_perkuliahan"],
 ```
 
 Where do I get a `schedule_id`? From any row of
-[`get_schedule()`](#get-schedule) — it's the `"schedule_id"` field.
+[`get_schedule()`](#get_schedule) — it's the `"schedule_id"` field.
 
 `tab_keys` picks which tabs to fetch. The header card is always fetched,
 regardless of `tab_keys`.
@@ -179,6 +179,8 @@ regardless of `tab_keys`.
 - `["peserta"]` (or any list of keys) → only those tabs.
 - `[]` (empty list) → **no tabs at all** — the result has an empty
   `tabs` `{}` and only a `header`. To explicitly skip tabs, pass `[]`.
+
+Unknown keys raise `SiakangError` (with the valid keys listed).
 
 Valid keys are listed below in [Constants](#constants) (`TABS`).
 
@@ -204,10 +206,10 @@ own `pertemuan` list (first fetch without `kuliah_id`, then pick an id).
         "pertemuan_terlaksana": "0 Kali",
     },
     "tabs": {
-        "rps_bahan_ajar":            { "sections": {...}, "error": None },
-        "peserta":                   { "rows": [...], "error": None },
-        "jurnal_perkuliahan":        { "rows": [...], "pertemuan": [...], "topik": "...", "rps_materi": "...", "error": None },
-        "rekap_jurnal_perkuliahan":  { "rows": [...], "error": None },
+        "rps_bahan_ajar":            { "sections": {...}, "belum_rps": False, "error": None, "error_type": None },
+        "peserta":                   { "rows": [...], "error": None, "error_type": None },
+        "jurnal_perkuliahan":        { "rows": [...], "pertemuan": [...], "kuliah_id": None, "topik": "...", "rps_materi": "...", "error": None, "error_type": None },
+        "rekap_jurnal_perkuliahan":  { "rows": [...], "error": None, "error_type": None },
     }
 }
 ```
@@ -215,40 +217,51 @@ own `pertemuan` list (first fetch without `kuliah_id`, then pick an id).
 Each tab contains:
 
 - `rows` — flat list of record dicts; every HTML table in the tab is merged
-  into one list. Each dict maps a table column name → cell value. Column names
-  are lowercased and spaces become underscores, so the header *"Wali Setuju"*
-  becomes the key `wali_setuju`, e.g.
-  `[{"no": "1", "nama": "MAHASISWA CONTOH", "wali_setuju": "Ya", ...}]`.
-- `error` — set only when the Siakang server itself failed to render the tab;
-  the rest of the response stays usable.
+  into one list. Each dict maps a table column name → cell value (all `str`).
+  Column names are lowercased and spaces become underscores, so the header
+  *"Wali Setuju"* becomes the key `wali_setuju`, e.g.
+  `[{"no": "1", "nama": "MAHASISWA CONTOH", "nim": "3337000001", "wali_setuju": "Ya", ...}]`.
+  If a name cell ends with the student's NIM, it is split into its own `nim` key.
+- `error` / `error_type` — `None` on success. On failure `error` holds the
+  message and `error_type` the exception class name; the tab's data keys stay
+  present (empty), so the shape never changes.
+- If **every** requested tab fails, the call raises `SiakangUpstreamError`
+  instead of returning empty tabs.
 
 ### RPS & Bahan Ajar (`rps_bahan_ajar`)
 
-This tab is a page with four named sections instead of a single table, so it
-uses a `sections` map keyed by the section's `<h4>` heading (the heading turned
+This tab is a page with named sections instead of a single table, so it uses
+a `sections` map keyed by the section's `<h4>` heading (the heading turned
 into a lowercased key with underscores, e.g. *"Bahan Ajar"* → `bahan_ajar`).
-Every section is always present, even when empty. Tables inside become
-records; non-table content (download link cards) becomes
-`{"judul": ..., "url": ...}` rows. `belum_rps` is `true` when the schedule has
-no RPS yet (the site shows a "Jadwal ini belum memiliki RPS" alert and an
-empty `daftar_rps` section).
+Only headings actually present on the page appear — a course without RPS has
+just `daftar_rps`. Tables inside become records; non-table content (download
+link cards) becomes `{"judul": ..., "url": ...}` rows.
+
+The tab entry also carries `belum_rps` (`true` when the schedule has no RPS
+yet — the site shows a "Jadwal ini belum memiliki RPS" alert and an empty
+`daftar_rps` section):
 
 ```python
 {
-    "bahan_ajar":    [ {"judul": "Konsep Resiko", "url": ""} ],
-    "rps_materi":    [ {"no": "1", "cpmk": "...", "materi": "...", "metode_penyampaian": "...", "alokasi_waktu": "..."} ],
-    "evaluasi_aspek":[ {"no": "1", "aspek_evaluasi": "Aktivitas Partisipatif", "rencana_evaluasi": "...", "bobot": "50"} ],
-    "rps_referensi": [ {"no": "1", "referensi": "G. Stoneburner, ..."} ],
+    "sections": {
+        "bahan_ajar":    [ {"judul": "Konsep Resiko", "url": ""} ],
+        "rps_materi":    [ {"no": "1", "cpmk": "...", "materi": "...", "metode_penyampaian": "...", "alokasi_waktu": "..."} ],
+        "evaluasi_aspek":[ {"no": "1", "aspek_evaluasi": "Aktivitas Partisipatif", "rencana_evaluasi": "...", "bobot": "50"} ],
+        "rps_referensi": [ {"no": "1", "referensi": "G. Stoneburner, ..."} ],
+    },
     "belum_rps": False,
+    "error": None,
+    "error_type": None,
 }
 ```
 
 ### Jurnal Perkuliahan (`jurnal_perkuliahan`)
 
 Attendance here is a radio group (Hadir / Izin / Sakit / Tanpa Alasan); the
-selected option is reported. Keterangan is `"-"` until a lecturer fills it in.
-The tab also carries the meeting picker, the lecture topic and the RPS Materi
-selection (both set by the lecturer, empty until then).
+selected option is reported. An unchecked radio or empty keterangan comes
+back as `None` (the site's literal `-` cell text is kept as-is). The tab also
+carries the meeting picker, the lecture topic and the RPS Materi selection
+(both set by the lecturer, `None` until then).
 
 ```python
 {
@@ -256,17 +269,19 @@ selection (both set by the lecturer, empty until then).
         {"id": "", "label": "-- Pilih Pertemuan"},
         {"id": "019bde9b-...", "label": "Senin, PK. 09:10 - 10:50 || Ruang ..."},
     ],
-    "kuliah_id": "",                     # selected meeting ('' = picker default)
-    "topik": "",                         # lecture topic text
-    "rps_materi": "",                    # selected RPS Materi label
+    "kuliah_id": None,                   # selected meeting ('' when picker exists with default selected)
+    "topik": None,                       # lecture topic text — None until set
+    "rps_materi": None,                  # selected RPS Materi label — None until set
     "rows": [{
-        "no": "1",
+        "no": 1,                         # int | None
         "nama": "MAHASISWA CONTOH",
-        "nim": "3337000001",
+        "nim": "3337000001",             # str | None
         "status_registrasi": "Aktif",
-        "status_kehadiran": "Tanpa Alasan",   # one of Hadir / Izin / Sakit / Tanpa Alasan
-        "keterangan": "-",
+        "status_kehadiran": "Tanpa Alasan",   # one of Hadir / Izin / Sakit / Tanpa Alasan, or None
+        "keterangan": None,
     }],
+    "error": None,
+    "error_type": None,
 }
 ```
 
@@ -276,7 +291,11 @@ attendance table for that meeting.
 ::: tip detail=True shortcut
 Instead of looping manually, call
 `client.get_schedule(detail=True)` once — every schedule row then already
-contains its own `detail` object.
+contains its own `detail` object. If one course's detail fetch fails, that
+row's `detail` is `{"url": None, "header": {}, "tabs": {}, "error": ...,
+"error_type": ...}`; if *every* course fails it raises
+`SiakangUpstreamError`. A single-course schedule that fails returns the
+error-shaped `detail` without raising.
 :::
 
 ## get_biodata
@@ -295,10 +314,10 @@ data = client.get_biodata(tab_keys=["biodata", "mbkm"])    # selected tabs only
 
 | Parameter | Type | Default | Description |
 |---|---|---|---|
-| `tab_keys` | `list[str] \| None` | `None` | `None` = all tabs in [`BIODATA_TABS`](#constants); `[]` = no tabs. |
+| `tab_keys` | `list[str] \| None` | `None` | `None` = all tabs in [`BIODATA_TABS`](#constants); `[]` = no tabs. Unknown keys raise `SiakangError`. |
 
 **Returns** one entry per fetched tab, each with an `error` field like
-[get_detail](#get-detail) tabs (`None` on success):
+[get_detail](#get_detail) tabs (`None` on success):
 
 ```python
 {
@@ -309,7 +328,7 @@ data = client.get_biodata(tab_keys=["biodata", "mbkm"])    # selected tabs only
         "prodi": "INFORMATIKA",
         "angkatan": "2024",
         "dosen_wali": "Dosen Wali Contoh, S.Kom., M.T.I",
-        "detail": {                        # labeled contact fields
+        "contact": {                       # labeled contact fields
             "nim": "3337000001",
             "nik": "3300000000000001",
             "email": "mahasiswa.contoh@student.untirta.ac.id",
@@ -321,31 +340,36 @@ data = client.get_biodata(tab_keys=["biodata", "mbkm"])    # selected tabs only
             "no_hp": "0812 (Kota Serang)",
         },
         "error": None,
+        "error_type": None,
     },
     "rwyt_akademik": {                     # one card per semester
         "semesters": [{
-            "semester": "20251",
-            "total_sks": "20 SKS",
-            "ips": 3.58,
+            "semester": "20251",            # semester code
+            "total_sks": 20,                # int | None
+            "ips": 3.58,                    # float | None
             "rows": [{"no": "1", "kode_mk": "INF600001", "nama_mk": "Mata Kuliah Satu",
                       "sks": "2", "nilai_angka": "85", "nilai_huruf": "B+"}],
         }],
         "error": None,
+        "error_type": None,
     },
     "rwyt_registrasi": {
         "rows": [{"semester": "20251", "semester_ke": "1", "jumlah": "Rp1.000.000",
                   "tanggal_bayar": "-", "metode_pembayaran": "VA1", "status": "Lunas"}],
         "error": None,
+        "error_type": None,
     },
     "kurikulum": {                         # one card per curriculum semester
         "semesters": [{
-            "semester": "1",
-            "total_sks": "20 SKS",
+            "semester": "1",                # curriculum ordinal (1..8)
+            "total_sks": None,              # only when the card carries a "Total SKS:" summary
+            "ips": None,
             "rows": [{"no": "1", "kode_mk": "UNI600101",
                       "nama_mk": "Pendidikan Agama Sudah ditempuh",
                       "jenis": "Wajib", "sks": "2", "wajib": "Ya"}],
         }],
         "error": None,
+        "error_type": None,
     },
     "rencana_studi": {
         "rows": [{"no": "1.", "nama_kelas": "#2600000001", "kode_mk": "INF600001",
@@ -354,23 +378,32 @@ data = client.get_biodata(tab_keys=["biodata", "mbkm"])    # selected tabs only
                   "jadwal_kuliah": "Senin 09.10 - 10.50 WIB (Ruang Contoh)",
                   "status": "Disetujui"}],
         "error": None,
+        "error_type": None,
     },
     "mbkm": {
         "rows": [{"no": "1", "kode_mk": "INF600099", "nama_mk": "Mata Kuliah MBKM",
                   "sks": "3", "kode_jadwal": "2600000099",
                   "dosen_pengampu": "Dosen MBKM", "status": "Aktif"}],
         "error": None,
+        "error_type": None,
     },
 }
 ```
 
 Notes:
 
-- Table cell values are strings, same convention as the other methods; only
-  `ips` is parsed to `float`.
+- Table cell values are strings, same convention as the other methods;
+  structured fields are typed (`ips` → `float | None`, `total_sks` →
+  `int | None`). Missing structured scalars are `None`; keys are always
+  present (`total_sks`/`ips` included, `None` when the card has no such
+  summary line).
+- `detail`-style generic key names come from the site's own headings, so
+  treat table/header key sets as best-effort.
 - If you have no MBKM courses the `mbkm` tab shows the site's
   *"Data tidak tersedia."* placeholder, which is dropped — `rows` is `[]`.
-- A tab that fails to render reports `error` and the rest still returns.
+- A tab that fails to render reports `error`/`error_type` and keeps its
+  (empty) data keys; the rest still returns. If **every** requested tab
+  fails, the call raises `SiakangUpstreamError`.
 
 ## Constants
 
@@ -387,6 +420,7 @@ Every failure raises a subclass of `SiakangError`:
 
 | Exception | Meaning |
 |---|---|
+| `SiakangError` | Client misuse / validation: client not open, unknown `tab_keys` |
 | `SiakangAuthError` | Wrong email/password, or the session expired mid-run |
 | `SiakangNotFoundError` | The requested semester doesn't exist |
 | `SiakangUpstreamError` | Siakang server misbehaved or changed; usually retry later |

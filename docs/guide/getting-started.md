@@ -32,8 +32,9 @@ with SiakangClient(email=os.getenv("EMAIL"), password=os.getenv("PASSWORD")) as 
     rows = client.get_schedule()
 
 for row in rows:
-    sesi = row["schedules"][0]
-    print(f"{row['code']} {row['name']} — {sesi['day']} {sesi['time']}")
+    sesi = row["schedules"][0] if row["schedules"] else None
+    when = f"{sesi['day']} {sesi['time']}" if sesi else "(no session parsed)"
+    print(f"{row['code']} {row['name']} — {when}")
 ```
 
 What happens here:
@@ -44,6 +45,8 @@ What happens here:
 4. Leaving the `with` block closes the session cleanly.
 
 ## 4. Pick a different semester
+
+Still inside the `with` block from step 3:
 
 Every method that shows semester-dependent data accepts a `semester` code:
 
@@ -62,9 +65,10 @@ for s in client.list_semesters():
 ## 5. Want everything about one course?
 
 ```python
-detail = client.get_detail(rows[0]["schedule_id"])
-print(detail["header"])                          # kelas, dosen, ruang_dan_waktu, ...
-print(detail["tabs"]["peserta"]["rows"])         # participant rows
+if rows:
+    detail = client.get_detail(rows[0]["schedule_id"])
+    print(detail["header"])                          # kelas, dosen, ruang_dan_waktu, ...
+    print(detail["tabs"]["peserta"]["rows"])         # participant rows
 ```
 
 ## 6. Your own profile & history

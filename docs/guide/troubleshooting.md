@@ -37,4 +37,5 @@ failures surface as `SiakangUpstreamError`.
 ## Running from another machine
 
 `examples/` scripts expect `.env` in the working directory. The library itself
-has no filesystem dependencies.
+has no filesystem dependencies unless `session_file` is used, which writes login
+cookies to a JSON file on disk — treat that file like a password.

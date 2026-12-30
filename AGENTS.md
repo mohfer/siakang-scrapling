@@ -5,7 +5,7 @@ Python library scraping Siakang Untirta (Laravel + Livewire SIS) over pure HTTP.
 ## Commands
 
 ```bash
-uv run pytest -q                                # all tests (~60, offline)
+uv run pytest -q                                # all tests (68, offline)
 uv run pytest tests/test_client_flow.py -k name # single test
 uv run python examples/scrape_schedule.py       # CLI examples (need real creds in .env)
 npm run dev                                     # docs dev server (VitePress, run in docs/)
@@ -31,4 +31,7 @@ No lint/typecheck config exists — pytest is the only gate.
 - Login happens once in `SiakangClient.__enter__` (CSRF token from `/auth/login`, then POST credentials); all subsequent requests reuse that session's cookies. A failed login redirects back to `/auth/login` with HTTP 200 — status alone doesn't indicate failure.
 - All `FetcherSession` creations pin `impersonate="chrome136"` — the bare `"chrome"` default now gets a 403 from Cloudflare on `/auth/login` (login dies with "CSRF token not found"). Don't drop the kwarg; re-check if the upstream default or fingerprinting changes.
 - Cloudflare intermittently serves challenge pages (and 403s); `_get_page` and the login-page fetch each retry once after 1s. Preserve that behavior when touching fetch paths.
+- Response shapes are stable by contract — don't break them casually: `get_detail`/`get_biodata` tabs always carry their data keys plus `error`/`error_type` (`None` on success, empty data on failure), raise `SiakangUpstreamError` when *every* requested tab fails, and raise `SiakangError` for unknown `tab_keys`. `get_schedule()` returns `[]` for an empty schedule; `get_schedule(detail=True)` reports per-course failures as `detail={url: None, header: {}, tabs: {}, error, error_type}` and raises only if all courses failed.
+- Structured parsers use `None` for absent scalars (never `""`); generic table rows stay all-strings with dynamic snake_case keys derived from upstream headings. Biodata profile contact fields live under `contact` (not `detail` — that key means the full detail dict on schedule rows); `total_sks` is `int | None`, `ips` is `float | None`, both keys always present on biodata semester cards.
+- `@api_response` envelope: base `SiakangError` → 500, unknown exceptions sanitised to `"Unexpected error"` — there is no 400 (`CODE_BAD_REQUEST` was removed; don't re-add it).
 - Public API surface is re-exported in `siakang/__init__.py` (`__all__`) — add new public names there too.
