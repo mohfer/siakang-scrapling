@@ -44,3 +44,10 @@ library never runs JavaScript; instead it replays the HTTP calls Livewire makes:
 
 The class label (`Kelas`, e.g. `A24`) only appears on the detail page — the
 schedule list itself does not show it, which is why `get_schedule()` omits it.
+
+## Biodata Pages
+
+`get_biodata()` fetches `/biodata-mahasiswa?tab=<key>` once per tab. Four tabs
+(`biodata`, `rwyt_akademik`, `rwyt_registrasi`, `kurikulum`) mount lazily —
+same `__lazyLoad` replay as detail pages — while `rencana_studi` and `mbkm`
+render server-side and are parsed directly.

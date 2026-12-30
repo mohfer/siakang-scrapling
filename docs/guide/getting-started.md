@@ -67,6 +67,17 @@ print(detail["header"])                          # kelas, dosen, ruang_dan_waktu
 print(detail["tabs"]["peserta"]["rows"])         # participant rows
 ```
 
+## 6. Your own profile & history
+
+```python
+biodata = client.get_biodata()                   # all six tabs
+print(biodata["biodata"]["nama"])                # MAHASISWA CONTOH (dummy)
+print(biodata["rwyt_akademik"]["semesters"])     # per-semester IPS + rows
+print(biodata["kurikulum"]["semesters"])         # courses per curriculum semester
+# pick tabs instead of all six:
+bio = client.get_biodata(tab_keys=["biodata", "mbkm"])
+```
+
 ## Next steps
 
 - Wrap calls with [`@api_response`](./errors-and-responses) so your app always

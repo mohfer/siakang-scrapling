@@ -48,6 +48,7 @@ path, and it should never be committed to version control.
 | [`get_schedule()`](#get-schedule) | Your weekly class schedule | `/jadwal_perkuliahan` |
 | [`get_grades()`](#get-grades) | Study results: scores, letters, IP & IPK | `/hasil-studi` |
 | [`get_detail()`](#get-detail) | Everything about one course offering | `/jadwal_perkuliahan/detail/<id>` |
+| [`get_biodata()`](#get-biodata) | Your profile & history tabs (biodata, riwayat, kurikulum, MBKM, ...) | `/biodata-mahasiswa?tab=...` |
 
 All of them return **plain Python dictionaries** — no custom objects — so you
 can freely serialize them to JSON.
@@ -278,12 +279,106 @@ Instead of looping manually, call
 contains its own `detail` object.
 :::
 
+## get_biodata
+
+Fetches your **student profile page** (*Profil Mahasiswa*) tab by tab:
+biodata, riwayat akademik, riwayat registrasi, kurikulum, rencana studi and
+MBKM. Every tab is a separate Livewire component behind
+`/biodata-mahasiswa?tab=<key>`.
+
+```python
+data = client.get_biodata()                                # all six tabs
+data = client.get_biodata(tab_keys=["biodata", "mbkm"])    # selected tabs only
+```
+
+**Parameters:**
+
+| Parameter | Type | Default | Description |
+|---|---|---|---|
+| `tab_keys` | `list[str] \| None` | `None` | `None` = all tabs in [`BIODATA_TABS`](#constants); `[]` = no tabs. |
+
+**Returns** one entry per fetched tab, each with an `error` field like
+[get_detail](#get-detail) tabs (`None` on success):
+
+```python
+{
+    "biodata": {
+        "nama": "MAHASISWA CONTOH",
+        "nim": "3337000001",
+        "status": "Aktif",
+        "prodi": "INFORMATIKA",
+        "angkatan": "2024",
+        "dosen_wali": "Dosen Wali Contoh, S.Kom., M.T.I",
+        "detail": {                        # labeled contact fields
+            "nim": "3337000001",
+            "nik": "3300000000000001",
+            "email": "mahasiswa.contoh@student.untirta.ac.id",
+            "agama": "Islam",
+            "status_kawin": "-",
+            "jenis_kelamin": "Laki-laki",
+            "ttl": "Serang, 1 Januari 2006",
+            "alamat": "Jl. Contoh No. 1 (Kota Serang)",
+            "no_hp": "0812 (Kota Serang)",
+        },
+        "error": None,
+    },
+    "rwyt_akademik": {                     # one card per semester
+        "semesters": [{
+            "semester": "20251",
+            "total_sks": "20 SKS",
+            "ips": 3.58,
+            "rows": [{"no": "1", "kode_mk": "INF600001", "nama_mk": "Mata Kuliah Satu",
+                      "sks": "2", "nilai_angka": "85", "nilai_huruf": "B+"}],
+        }],
+        "error": None,
+    },
+    "rwyt_registrasi": {
+        "rows": [{"semester": "20251", "semester_ke": "1", "jumlah": "Rp1.000.000",
+                  "tanggal_bayar": "-", "metode_pembayaran": "VA1", "status": "Lunas"}],
+        "error": None,
+    },
+    "kurikulum": {                         # one card per curriculum semester
+        "semesters": [{
+            "semester": "1",
+            "total_sks": "20 SKS",
+            "rows": [{"no": "1", "kode_mk": "UNI600101",
+                      "nama_mk": "Pendidikan Agama Sudah ditempuh",
+                      "jenis": "Wajib", "sks": "2", "wajib": "Ya"}],
+        }],
+        "error": None,
+    },
+    "rencana_studi": {
+        "rows": [{"no": "1.", "nama_kelas": "#2600000001", "kode_mk": "INF600001",
+                  "nama_mk": "Mata Kuliah Satu", "sks": "2 SKS",
+                  "kode_jadwal": "2600000001",
+                  "jadwal_kuliah": "Senin 09.10 - 10.50 WIB (Ruang Contoh)",
+                  "status": "Disetujui"}],
+        "error": None,
+    },
+    "mbkm": {
+        "rows": [{"no": "1", "kode_mk": "INF600099", "nama_mk": "Mata Kuliah MBKM",
+                  "sks": "3", "kode_jadwal": "2600000099",
+                  "dosen_pengampu": "Dosen MBKM", "status": "Aktif"}],
+        "error": None,
+    },
+}
+```
+
+Notes:
+
+- Table cell values are strings, same convention as the other methods; only
+  `ips` is parsed to `float`.
+- If you have no MBKM courses the `mbkm` tab shows the site's
+  *"Data tidak tersedia."* placeholder, which is dropped — `rows` is `[]`.
+- A tab that fails to render reports `error` and the rest still returns.
+
 ## Constants
 
 | Name | Value | Meaning |
 |---|---|---|
 | `BASE` | `"https://siakang.untirta.ac.id"` | Root URL every request is built from. |
 | `TABS` | `["rps_bahan_ajar", "peserta", "jurnal_perkuliahan", "rekap_jurnal_perkuliahan"]` | Detail-page tab keys accepted by `get_detail(tab_keys=...)`. The four tabs in order. |
+| `BIODATA_TABS` | `["biodata", "rwyt_akademik", "rwyt_registrasi", "kurikulum", "rencana_studi", "mbkm"]` | Biodata-page tab keys accepted by `get_biodata(tab_keys=...)`. |
 | `PARALLEL_DETAIL_WORKERS` | `4` | Max parallel fetches inside `get_schedule(detail=True)`. Kept low on purpose — more (e.g. 8) is faster but trips Siakang's WAF (HTTP 520 / temporary block). |
 
 ## Errors

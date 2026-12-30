@@ -2,7 +2,7 @@
 
 # siakang-scrapling
 
-*Fetch Siakang Untirta data over pure HTTP — schedules, grades and semesters*
+*Fetch Siakang Untirta data over pure HTTP — schedules, grades, semesters and biodata*
 
 [![Python](https://img.shields.io/badge/Python-3.11%2B-3c873a?style=flat-square&logo=python&logoColor=white)](https://www.python.org)
 [![Docs](https://img.shields.io/badge/docs-VitePress-5da9ff?style=flat-square)](https://docs-siakang-scrapling.mohfer.my.id)
@@ -21,6 +21,7 @@ requests with browser impersonation. No headless browser, no JavaScript engine.
 - 🎓 **Study Results** — per-course scores, letters, plus semester GPA (IP) and cumulative GPA (IPK)
 - 🗓️ **Semester List** — every semester your account can switch to, with codes and UUIDs
 - 🔍 **Course Details** — participants, RPS documents, journals and attendance recaps
+- 🪪 **Student Biodata** — profile, academic & registration history, curriculum, study plan and MBKM per tab
 - ⚡ **Fast & Lightweight** — Livewire calls replayed directly; a semester schedule loads in ~0.7s with a saved session
 - 🧩 **Consistent Responses** — optional `{code, message, data}` envelope for app integration
 
@@ -53,6 +54,10 @@ with SiakangClient(email="xxx@student.untirta.ac.id", password="...") as client:
     # everything about one course offering
     detail = client.get_detail(course["schedule_id"])
     print(detail["header"]["dosen"])
+
+    # your profile & history tabs (biodata, riwayat, kurikulum, MBKM, ...)
+    biodata = client.get_biodata()
+    print(biodata["biodata"]["nama"], biodata["biodata"]["nim"])
 ```
 
 > [!TIP]
@@ -94,6 +99,7 @@ print(response.to_dict())   # {"code": 200, "message": "Success", "data": [...]}
 | `get_schedule(semester?, detail?)` | Weekly class schedule; one row per course |
 | `get_grades(semester?)` | Study results with scores, letters, IP and IPK |
 | `get_detail(schedule_id, tab_keys?)` | Header card + selected tabs (default all) |
+| `get_biodata(tab_keys?)` | Profile/history tabs: biodata, riwayat, kurikulum, rencana studi, MBKM (default all) |
 
 Full parameter tables and output shapes:
 the [API Reference](https://docs-siakang-scrapling.mohfer.my.id/guide/api-reference).
@@ -109,6 +115,7 @@ cp .env.example .env                                # fill in EMAIL / PASSWORD /
 uv run python examples/scrape_schedule.py           # schedule, one line per course (--json for full output)
 uv run python examples/scrape_grades.py             # study results
 uv run python examples/scrape_semester.py           # semester list
+uv run python examples/scrape_biodata.py            # biodata tabs (--tabs biodata mbkm to pick)
 ```
 
 ## Skip re-login between runs

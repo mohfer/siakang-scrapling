@@ -4,7 +4,7 @@ layout: home
 hero:
   name: "siakang-scrapling"
   text: "Siakang Untirta, over pure HTTP"
-  tagline: Python library for scraping class schedules, study results and semesters from Siakang Untirta.
+  tagline: Python library for scraping class schedules, study results, semesters and student biodata from Siakang Untirta.
   actions:
     - theme: brand
       text: Get Started

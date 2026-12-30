@@ -5,7 +5,7 @@ export default defineConfig({
   lang: 'en-US',
   title: 'siakang-scrapling',
   description:
-    'Python library for scraping Siakang Untirta — class schedules, study results and semesters — over pure HTTP.',
+    'Python library for scraping Siakang Untirta — schedules, grades, semesters and student biodata — over pure HTTP.',
   head: [
     [
       'script',

@@ -62,3 +62,17 @@ that tab's `pertemuan` list).
 > **Note:** the CLI default here is `peserta` only, which is *different* from
 > the library's default (`get_detail(id)` returns **all** tabs). See
 > [get_detail](./api-reference) for the library behaviour.
+
+## scrape_biodata.py
+
+Student biodata tabs from `/biodata-mahasiswa?tab=...` (biodata, riwayat
+akademik/registrasi, kurikulum, rencana studi, MBKM).
+
+```bash
+uv run python examples/scrape_biodata.py                                   # all six tabs
+uv run python examples/scrape_biodata.py --tabs biodata mbkm               # selected tabs only
+uv run python examples/scrape_biodata.py --json                            # full JSON envelope
+```
+
+`--tabs` defaults to **all** tabs, same as the library (`get_biodata()`).
+See [get_biodata](./api-reference) for the output shapes.
