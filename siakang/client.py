@@ -20,16 +20,6 @@ PARALLEL_DETAIL_WORKERS = 4
 TIME_RE = re.compile(r"\d{1,2}:\d{2}\s*-\s*\d{1,2}:\d{2}")
 TABS = ["rps_bahan_ajar", "peserta", "jurnal_perkuliahan", "rekap_jurnal_perkuliahan"]
 BIODATA_TABS = ["biodata", "rwyt_akademik", "rwyt_registrasi", "kurikulum", "rencana_studi", "mbkm"]
-# components rendered per biodata tab (see get_biodata)
-_BIODATA_COMPONENTS = {
-    "biodata": "mahasiswa.detail",
-    "rwyt_akademik": "mahasiswa.riwayat-akademik",
-    "rwyt_registrasi": "mahasiswa.riwayat-registrasi",
-    "kurikulum": "mahasiswa.kurikulum",
-    "rencana_studi": "mahasiswa.list-rencana-studi",
-    "mbkm": "mahasiswa.list-mbkm",
-}
-
 
 class SiakangError(Exception):
     """Base error for all siakang failures."""
@@ -63,6 +53,11 @@ def _to_float(value: str) -> float | None:
         return float(value)
     except (TypeError, ValueError):
         return None
+
+
+def _to_int(value: str) -> int | None:
+    m = re.search(r"\d+", value or "")
+    return int(m.group()) if m else None
 
 
 def _to_snake(key: str) -> str:
@@ -121,23 +116,26 @@ def _parse_biodata_profile(html: str) -> dict:
     card = card[0] if card else sel
     h4s = card.css("h4.mb-0")
     nim_ps = [p for p in card.css("p") if _clean(p).isdigit()]
+
     def _first(q):
         els = card.css(q)
-        return _clean(els[0]) if els else ""
+        text = _clean(els[0]) if els else ""
+        return text or None
+
     entry = {
-        "nama": _clean(h4s[0]) if h4s else "",
-        "nim": _clean(nim_ps[0]) if nim_ps else "",
-        # ponytail: status text sits in a <b> whose selector may drift; empty if changed
+        "nama": _clean(h4s[0]) if h4s else None,
+        "nim": _clean(nim_ps[0]) if nim_ps else None,
+        # ponytail: status text sits in a <b> whose selector may drift; None if changed
         "status": _first("p.my-2 b"),
         "prodi": _first("button.btn-danger"),
         "angkatan": _first("button.btn-success"),
         "dosen_wali": _first("p.font-13"),
-        "detail": {},
+        "contact": {},
     }
     for row in sel.css(".d-flex.align-items-start.mt-3"):
         strong, span = row.css("strong"), row.css("span.text-muted")
         if strong and span:
-            entry["detail"][_to_snake(_clean(strong[0]))] = _clean(span[0])
+            entry["contact"][_to_snake(_clean(strong[0]))] = _clean(span[0])
     return entry
 
 
@@ -153,7 +151,7 @@ def _parse_biodata_cards(html: str) -> list[dict]:
         m = re.search(r"Semester\s+(\S+)", _clean(h5s[0]))
         if not m:
             continue
-        entry = {"semester": m.group(1)}
+        entry = {"semester": m.group(1), "total_sks": None, "ips": None}
         for p in card.css("p"):
             txt = _clean(p)
             if ":" not in txt:
@@ -161,12 +159,34 @@ def _parse_biodata_cards(html: str) -> list[dict]:
             label, _, value = txt.partition(":")
             label, value = label.strip(), value.strip()
             if label.lower().startswith("total sks"):
-                entry["total_sks"] = value
+                entry["total_sks"] = _to_int(value)
             elif label.lower() == "ips":
                 entry["ips"] = _to_float(value)
         entry["rows"] = [r for t in _parse_tables(str(tables[0])) for r in t]
         out.append(entry)
     return out
+
+
+def _empty_detail_tab(tab: str) -> dict:
+    """Stable success shape per detail tab; 'error'/'error_type' start empty."""
+    base = {"error": None, "error_type": None}
+    if tab == "rps_bahan_ajar":
+        return {**base, "sections": {}, "belum_rps": False}
+    if tab == "jurnal_perkuliahan":
+        return {**base, "pertemuan": [], "kuliah_id": None, "topik": None,
+                "rps_materi": None, "rows": []}
+    return {**base, "rows": []}
+
+
+def _empty_biodata_tab(tab: str) -> dict:
+    """Stable success shape per biodata tab; 'error'/'error_type' start empty."""
+    base = {"error": None, "error_type": None}
+    if tab == "biodata":
+        return {**base, "nama": None, "nim": None, "status": None, "prodi": None,
+                "angkatan": None, "dosen_wali": None, "contact": {}}
+    if tab in ("rwyt_akademik", "kurikulum"):
+        return {**base, "semesters": []}
+    return {**base, "rows": []}
 
 
 def _table_rows(html: str) -> list[dict]:
@@ -195,12 +215,12 @@ def _parse_jurnal(html: str) -> list[dict]:
                     break
         keterangan = _clean(tds[-1])
         rows.append({
-            "no": _clean(tds[0]),
+            "no": _to_int(_clean(tds[0])),
             "nama": _clean(tds[1].css("h5")[0]) if tds[1].css("h5") else _clean(tds[1]),
-            "nim": _clean(tds[1].css(".badge")[0]) if tds[1].css(".badge") else "",
+            "nim": _clean(tds[1].css(".badge")[0]) if tds[1].css(".badge") else None,
             "status_registrasi": _clean(tds[2].css(".badge")[0]) if tds[2].css(".badge") else _clean(tds[2]),
-            "status_kehadiran": status or "-",
-            "keterangan": keterangan or "-",
+            "status_kehadiran": status or None,
+            "keterangan": keterangan or None,
         })
     return rows
 
@@ -208,7 +228,7 @@ def _parse_jurnal(html: str) -> list[dict]:
 def _parse_jurnal_meta(html: str) -> dict:
     """Extract the Jurnal tab's meeting picker, topic and RPS Materi selection."""
     sel = Selector(html)
-    meta: dict = {"pertemuan": [], "kuliah_id": "", "topik": "", "rps_materi": ""}
+    meta: dict = {"pertemuan": [], "kuliah_id": None, "topik": None, "rps_materi": None}
 
     p_sel = sel.css('select[wire\\:model\\.live="kuliah_id"]')
     if p_sel:
@@ -219,11 +239,11 @@ def _parse_jurnal_meta(html: str) -> dict:
 
     topik = sel.css('textarea[wire\\:model="topik"]')
     if topik:
-        meta["topik"] = _clean(topik[0])
+        meta["topik"] = _clean(topik[0]) or None
 
     rps = sel.css('select[wire\\:model="rps_materi_id"] option[selected]')
     if rps:
-        meta["rps_materi"] = _clean(rps[0])
+        meta["rps_materi"] = _clean(rps[0]) or None
     return meta
 
 
@@ -496,9 +516,9 @@ class SiakangClient:
                 mk = re.search(r"#(\d+)", kode_els[0].text if kode_els else "")
                 mu = re.search(r"change-semester/([\w-]+)", links[0].attrib.get("href", ""))
                 semesters.append({
-                    "code": mk.group(1) if mk else "",
+                    "code": mk.group(1) if mk else None,
                     "name": _clean(titles[0]),
-                    "id": mu.group(1) if mu else "",
+                    "id": mu.group(1) if mu else None,
                     "active": bool(card.css(".bi-check2-circle")),
                 })
 
@@ -547,9 +567,9 @@ class SiakangClient:
                 m = re.match(r"(.+?) \(([A-Z]+\d+)\) (\d+) SKS", cells[2])
                 courses.append({
                     "no": int(cells[0]),
-                    "schedule_code": cells[1],
+                    "schedule_code": cells[1] or None,
                     "name": m.group(1) if m else cells[2],
-                    "code": m.group(2) if m else "",
+                    "code": m.group(2) if m else None,
                     "credits": int(m.group(3)) if m else None,
                     "lecturers": [p.strip() for p in re.split(r"\s*\d+\.\s*", cells[3]) if p.strip()],
                     "score": _to_float(cells[4]),
@@ -587,8 +607,6 @@ class SiakangClient:
             [{"selected": "card"}, {"mode": "card"}],
         )
         courses = self._parse_cards(Selector(html_map["mahasiswa.jadwal-mahasiswa"]))
-        if not courses:
-            raise SiakangUpstreamError("No schedule cards found — list view switch failed?")
 
         if detail:
             courses = self._enrich_with_details(courses)
@@ -597,10 +615,24 @@ class SiakangClient:
 
     def _enrich_with_details(self, courses: list[dict]) -> list[dict]:
         """Attach a 'detail' key per course, fetching detail pages in parallel."""
+        def _safe(session=None):
+            def one(course: dict) -> dict:
+                sid = course["schedule_id"]
+                if not sid:
+                    return {"url": None, "header": {}, "tabs": {},
+                            "error": "missing schedule_id", "error_type": "SiakangNotFoundError"}
+                try:
+                    return self._get_detail(sid, session=session)
+                except Exception as e:  # one failed course must not sink the schedule
+                    return {"url": None, "header": {}, "tabs": {},
+                            "error": str(e), "error_type": type(e).__name__}
+            return one
+
         if len(courses) <= 1:
             for c in courses:
-                c["detail"] = self.get_detail(c["schedule_id"])
+                c["detail"] = _safe()(c)
             return courses
+
         cookies = self._session._curl_session.cookies.get_dict()
 
         def fetch(course: dict) -> dict:
@@ -608,18 +640,33 @@ class SiakangClient:
             try:
                 for name, value in cookies.items():
                     sess._curl_session.cookies.set(name, value)
-                return self.get_detail(course["schedule_id"], session=sess)
+                return _safe(session=sess)(course)
             finally:
                 sess.__exit__(None, None, None)
 
         with ThreadPoolExecutor(max_workers=min(PARALLEL_DETAIL_WORKERS, len(courses))) as ex:
             for course, detail in zip(courses, ex.map(fetch, courses)):
                 course["detail"] = detail
+        # ponytail: if every course failed the schedule is useless; raise so the envelope maps it
+        if courses and all(c["detail"].get("error") for c in courses):
+            first = next(c["detail"] for c in courses if c["detail"].get("error"))
+            raise SiakangUpstreamError(
+                f"All {len(courses)} course details failed (first: {first['error']})")
+
         return courses
 
     def get_detail(self, schedule_id: str, tab_keys: list[str] | None = None,
-                   kuliah_id: str | None = None, session=None) -> dict:
+                   kuliah_id: str | None = None) -> dict:
         """One course detail page: header card + selected tabs (default all)."""
+        return self._get_detail(schedule_id, tab_keys=tab_keys, kuliah_id=kuliah_id)
+
+    def _get_detail(self, schedule_id: str, tab_keys: list[str] | None = None,
+                    kuliah_id: str | None = None, session=None) -> dict:
+        # private worker; `session` is internal plumbing for parallel fetches
+        if tab_keys is not None:
+            unknown = [t for t in tab_keys if t not in TABS]
+            if unknown:
+                raise SiakangError(f"Unknown detail tab(s): {unknown}. Valid: {TABS}")
         href = f"{BASE}/jadwal_perkuliahan/detail/{schedule_id}"
         raw = self._get_page(href, f"{BASE}/jadwal_perkuliahan", session=session)
 
@@ -647,7 +694,7 @@ class SiakangClient:
 
         tabs = {}
         for tab in (TABS if tab_keys is None else tab_keys):
-            entry = {"error": None}
+            entry = _empty_detail_tab(tab)
             try:
                 resp = self._wire_update(href, [snaps["pengajaran.manajemen-kuliah"]],
                                          [{"active_menu": tab}], session=session)
@@ -673,9 +720,14 @@ class SiakangClient:
                 else:
                     tables = _split_peserta_nim(_parse_tables(content_html))
                     entry["rows"] = [row for t in tables for row in t]
-            except SiakangError as e:
+            except Exception as e:  # per-tab: shape stays stable, never sink the page
                 entry["error"] = str(e)
+                entry["error_type"] = type(e).__name__
             tabs[tab] = entry
+        # ponytail: all requested tabs failed -> raise so @api_response doesn't report fake 200
+        if tabs and all(t["error"] for t in tabs.values()):
+            raise SiakangUpstreamError(
+                "All detail tabs failed: " + "; ".join(f"{k}: {v['error']}" for k, v in tabs.items()))
         return {"url": href, "header": header, "tabs": tabs}
 
     def _render_jurnal_meeting(self, href: str, jurnal_html: str, kuliah_id: str,
@@ -709,9 +761,13 @@ class SiakangClient:
 
     def get_biodata(self, tab_keys: list[str] | None = None) -> dict:
         """Student biodata tabs from /biodata-mahasiswa (default all BIODATA_TABS)."""
+        if tab_keys is not None:
+            unknown = [t for t in tab_keys if t not in BIODATA_TABS]
+            if unknown:
+                raise SiakangError(f"Unknown biodata tab(s): {unknown}. Valid: {BIODATA_TABS}")
         out = {}
         for tab in (BIODATA_TABS if tab_keys is None else tab_keys):
-            entry = {"error": None}
+            entry = _empty_biodata_tab(tab)
             try:
                 href = f"{BASE}/biodata-mahasiswa?tab={tab}"
                 raw = self._get_page(href, f"{BASE}/dashboard/dashboard-akademik")
@@ -724,9 +780,14 @@ class SiakangClient:
                     entry["semesters"] = _parse_biodata_cards(frag)
                 else:
                     entry["rows"] = _table_rows(frag)
-            except SiakangError as e:
+            except Exception as e:  # per-tab: shape stays stable, never sink the page
                 entry["error"] = str(e)
+                entry["error_type"] = type(e).__name__
             out[tab] = entry
+        # ponytail: all requested tabs failed -> raise so @api_response doesn't report fake 200
+        if out and all(e["error"] for e in out.values()):
+            raise SiakangUpstreamError(
+                "All biodata tabs failed: " + "; ".join(f"{k}: {v['error']}" for k, v in out.items()))
         return out
 
     # -- parsing ---------------------------------------------------------------
@@ -759,7 +820,7 @@ class SiakangClient:
                 if label.startswith("JADWAL"):
                     for li in section:
                         spans_li = [_clean(s) for s in li.css("span")]
-                        entry = {"day": "", "time": "", "room": ""}
+                        entry = {"day": None, "time": None, "room": None}
                         for sp in spans_li:
                             m = TIME_RE.search(sp)
                             words = sp.split()
@@ -776,12 +837,12 @@ class SiakangClient:
             credits_text = badges[0].get_all_text().split() if badges else []
             courses.append({
                 "name": _clean(h5s[0]),
-                "code": spans[0] if len(spans) > 0 else "",
-                "schedule_code": spans[1] if len(spans) > 1 else "",
-                "mode": spans[2].title() if len(spans) > 2 else "",
+                "code": spans[0] or None if len(spans) > 0 else None,
+                "schedule_code": spans[1] or None if len(spans) > 1 else None,
+                "mode": spans[2].title() if len(spans) > 2 and spans[2] else None,
                 "credits": int(credits_text[0]) if credits_text and credits_text[0].isdigit() else None,
                 "schedules": schedules,
                 "lecturers": lecturers,
-                "schedule_id": links[0].attrib["href"].rsplit("/", 1)[-1] if links else "",
+                "schedule_id": links[0].attrib["href"].rsplit("/", 1)[-1] if links else None,
             })
         return courses

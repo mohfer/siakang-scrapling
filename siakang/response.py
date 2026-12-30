@@ -11,7 +11,6 @@ from .client import (
 )
 
 CODE_OK = 200
-CODE_BAD_REQUEST = 400
 CODE_UNAUTHORIZED = 401
 CODE_NOT_FOUND = 404
 CODE_SERVER_ERROR = 500
@@ -52,9 +51,9 @@ def api_response(func):
             return ApiResponse(CODE_NOT_FOUND, str(e))
         except SiakangUpstreamError as e:
             return ApiResponse(CODE_UPSTREAM, f"Siakang upstream failure — try again later ({e})")
-        except SiakangError as e:
-            return ApiResponse(CODE_BAD_REQUEST, str(e))
-        except Exception as e:  # noqa: BLE001 - never leak raw exceptions to consumers
-            return ApiResponse(CODE_SERVER_ERROR, f"Unexpected error: {e}")
+        except SiakangError as e:  # base error = our misuse (e.g. client not open) -> 500
+            return ApiResponse(CODE_SERVER_ERROR, f"Siakang client error: {e}")
+        except Exception:  # noqa: BLE001 - never leak raw exceptions to consumers
+            return ApiResponse(CODE_SERVER_ERROR, "Unexpected error")
 
     return wrapper
