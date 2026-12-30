@@ -54,10 +54,7 @@ class FakeCurlSession:
 
 
 class FakeSession:
-    """Routes requests through registered handlers and records every call.
-
-    handlers: list of (method, url_predicate(url)->bool, handler(url, kwargs)->FakeResponse)
-    """
+    """Route requests through (method, url_predicate, handler) tuples."""
 
     closed = False
     _curl_session = FakeCurlCookies()
@@ -250,12 +247,94 @@ def grades_table_html(published=True):
             f"<tbody>{rows}{summary}</tbody></table>")
 
 
+def biodata_profile_html():
+    rows = "".join(
+        f'<div class="d-flex align-items-start mt-3"><i class="bi"></i>'
+        f'<div class="w-100"><a class="mt-1"><strong>{label}</strong>'
+        f'<span class="text-muted">{value}</span></a></div></div>'
+        for label, value in [
+            ("NIM", "3337000001"), ("NIK", "3300000000000001"),
+            ("Email", "mahasiswa.contoh@student.untirta.ac.id"),
+            ("Agama", "Islam"), ("Status Kawin", "-"),
+            ("Jenis Kelamin", "Laki-laki"), ("TTL", "Serang, 1 Januari 2006"),
+            ("Alamat", "Jl. Contoh No. 1 (Kota Serang)"), ("No HP", "0812 (Kota Serang)"),
+        ])
+    return (
+        '<div class="row"><div class="col-lg-4"><div class="card-body">'
+        '<h4 class="mb-0">MAHASISWA CONTOH</h4><p class="text-muted">3337000001</p>'
+        '<p class="my-2"><b>Aktif</b></p>'
+        '<button class="btn btn-danger">INFORMATIKA</button>'
+        '<button class="btn btn-success">2024</button>'
+        '<h4 class="font-13 text-uppercase">Dosen Wali :</h4>'
+        '<p class="text-muted font-13 mb-3">Dosen Wali Contoh, S.Kom., M.T.I</p>'
+        f'</div></div><div class="col-lg-8">{rows}</div></div>'
+    )
+
+
+def riwayat_akademik_html():
+    return (
+        '<div class="card"><div class="card-body">'
+        '<h5>Semester 20251 Hitung IPS</h5>'
+        '<p class="text-uppercase fw-bold my-0 font-monospace">Total SKS : 20 SKS</p>'
+        '<p class="text-uppercase fw-bold my-0 font-monospace">IPS : 3.58</p>'
+        '<table class="table mb-0"><thead><tr><th>No</th><th>Kode MK</th><th>Nama MK</th>'
+        '<th>SKS</th><th>Nilai Angka</th><th>Nilai Huruf</th></tr></thead><tbody>'
+        '<tr><td>1</td><td>INF600001</td><td>Mata Kuliah Satu</td><td>2</td><td>85</td><td>B+</td></tr>'
+        '</tbody></table></div></div>'
+    )
+
+
+def kurikulum_html():
+    return (
+        '<div class="card"><div class="card-body">'
+        '<h5 class="text-uppercase bg-light p-2">Semester 1</h5>'
+        '<table class="table mb-0"><thead><tr><th>No</th><th>Kode MK</th><th>Nama MK</th>'
+        '<th>Jenis</th><th>SKS</th><th>Wajib</th></tr></thead><tbody>'
+        '<tr><td>1</td><th>UNI600101</th><td><h5 class="text-title my-0">Pendidikan Agama</h5>'
+        '<span class="badge bg-success">Sudah ditempuh</span></td><td>Wajib</td><td>2</td>'
+        '<td><span class="badge bg-success">Ya</span></td></tr>'
+        '<tr class="text-start text-md-center"><td colspan="6">Total SKS Terhitung : 20 SKS</td></tr>'
+        '</tbody></table></div></div>'
+    )
+
+
+def rencana_studi_html():
+    return (
+        '<table><thead><tr><th>No</th><th>Nama Kelas</th><th>Kode MK</th><th>Nama MK</th>'
+        '<th>SKS</th><th>Kode Jadwal</th><th>Jadwal Kuliah</th><th>Status</th></tr></thead><tbody>'
+        '<tr><td>1.</td><td><p>#2600000001</p></td><td><code>INF600001</code></td>'
+        '<td>Mata Kuliah Satu</td><td>2 SKS</td><td><code>2600000001</code></td>'
+        '<td><p>Senin 09.10 - 10.50 WIB (Ruang Contoh)</p></td>'
+        '<td><span>Disetujui</span></td></tr></tbody></table>'
+    )
+
+
+def riwayat_registrasi_html():
+    return (
+        '<table><thead><tr><th>Semester</th><th>Semester-ke</th><th>Jumlah</th>'
+        '<th>Tanggal Bayar</th><th>Metode Pembayaran</th><th>Status</th></tr></thead><tbody>'
+        '<tr><td>20251</td><td>1</td><td>Rp1.000.000</td><td>-</td><td>VA1</td><td>Lunas</td></tr>'
+        '</tbody></table>'
+    )
+
+
+def mbkm_html(empty=True):
+    body = ('<tr><td colspan="7">Data tidak tersedia.</td></tr>' if empty else
+            '<tr><td>1</td><td>INF600099</td><td>Mata Kuliah MBKM</td><td>3</td>'
+            '<td>2600000099</td><td>Dosen MBKM</td><td>Aktif</td></tr>')
+    return (
+        '<table><thead><tr><th>No</th><th>Kode MK</th><th>Nama MK</th><th>SKS</th>'
+        '<th>Kode Jadwal</th><th>Dosen Pengampu</th><th>Status</th></tr></thead>'
+        f'<tbody>{body}</tbody></table>'
+    )
+
+
 # ---------------------------------------------------------------- fixtures
 
 
 @pytest.fixture
 def fake_factory(monkeypatch):
-    """Factory producing (client, fake_session, fetcher) triples with the HTTP layer replaced."""
+    """Swap FetcherSession for a fake; return a handler-list factory."""
     from siakang.client import FetcherSession as _unused  # noqa: F401 - patch target module
     import siakang.client as cli
 
@@ -264,7 +343,7 @@ def fake_factory(monkeypatch):
     def factory(handlers):
         inner = FakeSession(handlers)
         fetcher = FakeFetcherSession(inner)
-        monkeypatch.setattr(cli, "FetcherSession", lambda: fetcher)
+        monkeypatch.setattr(cli, "FetcherSession", lambda **kw: fetcher)
         return inner
 
     created["factory"] = factory

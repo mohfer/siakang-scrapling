@@ -78,7 +78,7 @@ class TestGetPageRetry:
         ]
         inner = FakeSession(handlers)
         monkeypatch.setattr("siakang.client.FetcherSession",
-                            lambda: FakeFetcherSession(inner))
+                            lambda **kw: FakeFetcherSession(inner))
         return SiakangClient(email="a", password="b").__enter__()
 
     def test_challenge_page_retried_once_then_recovers(self, monkeypatch):
@@ -173,7 +173,7 @@ class TestScheduleWithDetail:
         ]
         inner = FakeSession(handlers)
         monkeypatch.setattr("siakang.client.FetcherSession",
-                            lambda: FakeFetcherSession(inner))
+                            lambda **kw: FakeFetcherSession(inner))
 
         load_dotenv(".env")
         client = SiakangClient(email=os.getenv("EMAIL"),
@@ -208,7 +208,7 @@ class TestScheduleWithDetail:
         ]
         inner = FakeSession(handlers)
         monkeypatch.setattr("siakang.client.FetcherSession",
-                            lambda: FakeFetcherSession(inner))
+                            lambda **kw: FakeFetcherSession(inner))
 
         load_dotenv(".env")
         client = SiakangClient(email=os.getenv("EMAIL"),

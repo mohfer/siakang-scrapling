@@ -13,12 +13,18 @@ from conftest import (
     FakeFetcherSession,
     FakeResponse,
     FakeSession,
+    biodata_profile_html,
     dashboard_html,
     grades_table_html,
     jadwal_page,
+    kurikulum_html,
     list_semesters_page,
     login_html,
     lw_response,
+    mbkm_html,
+    rencana_studi_html,
+    riwayat_akademik_html,
+    riwayat_registrasi_html,
     schedule_card,
     semester_card,
 )
@@ -129,7 +135,7 @@ def make_handlers(*, login_ok=True, pages=None, livewire=None):
 def open_client(monkeypatch, handlers):
     inner = FakeSession(handlers)
     fetcher = FakeFetcherSession(inner)
-    monkeypatch.setattr("siakang.client.FetcherSession", lambda: fetcher)
+    monkeypatch.setattr("siakang.client.FetcherSession", lambda **kw: fetcher)
 
     client = SiakangClient(email="a@b.c", password="pw").__enter__()
     return client, inner
@@ -152,7 +158,7 @@ class TestLogin:
         handlers = make_handlers(login_ok=False)
         inner = FakeSession(handlers)
         fetcher = FakeFetcherSession(inner)
-        monkeypatch.setattr("siakang.client.FetcherSession", lambda: fetcher)
+        monkeypatch.setattr("siakang.client.FetcherSession", lambda **kw: fetcher)
         with pytest.raises(SiakangAuthError):
             SiakangClient(email="a@b.c", password="wrong").__enter__()
         assert inner.closed is True  # session must not leak on failure
@@ -163,7 +169,7 @@ class TestLogin:
              lambda u, k: FakeResponse("<html><body>no form</body></html>", url=u)),
         ]
         inner = FakeSession(handlers)
-        monkeypatch.setattr("siakang.client.FetcherSession", lambda: FakeFetcherSession(inner))
+        monkeypatch.setattr("siakang.client.FetcherSession", lambda **kw: FakeFetcherSession(inner))
         with pytest.raises(SiakangUpstreamError):
             SiakangClient(email="a@b.c", password="p").__enter__()
         assert inner.closed is True
@@ -172,7 +178,7 @@ class TestLogin:
 class TestSessionPersistence:
     def _client(self, monkeypatch, handlers, **kw):
         inner = FakeSession(handlers)
-        monkeypatch.setattr("siakang.client.FetcherSession", lambda: FakeFetcherSession(inner))
+        monkeypatch.setattr("siakang.client.FetcherSession", lambda **kw: FakeFetcherSession(inner))
         return SiakangClient(email="a@b.c", password="pw", **kw).__enter__(), inner
 
     def test_saves_cookies_after_login(self, monkeypatch, tmp_path):
@@ -424,5 +430,94 @@ class TestGetDetail:
         d = client.get_detail(SCHEDULE_ID)
         # tabs without dedicated lazy handler fall back gracefully (no crash)
         assert all("error" in entry for entry in d["tabs"].values())
+
+
+class TestBiodata:
+    def _handlers(self, *, mbkm=None):
+        def b64():
+            import base64
+            payload = {"data": {"forMount": [[{"x": 1}], {"s": "arr"}]},
+                       "memo": {"id": "mp", "name": "__mountParamsContainer"}, "checksum": "c"}
+            return base64.b64encode(json.dumps(payload).encode()).decode()
+
+        def comp(name):
+            marker = f"<span x-intersect=\"$wire.__lazyLoad(&#039;{b64()}&#039;)\"></span>"
+            snap = html.escape(json.dumps({"data": {}, "memo": {
+                "id": "c", "name": name, "path": "", "method": "GET", "children": []}}), quote=True)
+            return f'<div wire:snapshot="{snap}" wire:id="c">{marker}</div>'
+
+        def page(name):
+            return f"<html data-csrf=\"{CSRF}\">{comp(name)}</html>"
+
+        pages = {
+            f"{BASE}/biodata-mahasiswa?tab=biodata": FakeResponse(page("mahasiswa.detail")),
+            f"{BASE}/biodata-mahasiswa?tab=rwyt_akademik": FakeResponse(page("mahasiswa.riwayat-akademik")),
+            f"{BASE}/biodata-mahasiswa?tab=rwyt_registrasi": FakeResponse(page("mahasiswa.riwayat-registrasi")),
+            f"{BASE}/biodata-mahasiswa?tab=kurikulum": FakeResponse(page("mahasiswa.kurikulum")),
+            f"{BASE}/biodata-mahasiswa?tab=rencana_studi": FakeResponse(
+                f"<html data-csrf=\"{CSRF}\">{rencana_studi_html()}</html>"),
+            f"{BASE}/biodata-mahasiswa?tab=mbkm": FakeResponse(
+                f"<html data-csrf=\"{CSRF}\">{mbkm_html(empty=mbkm is None)}</html>"),
+        }
+        rendered = {
+            "mahasiswa.detail": biodata_profile_html(),
+            "mahasiswa.riwayat-akademik": riwayat_akademik_html(),
+            "mahasiswa.riwayat-registrasi": riwayat_registrasi_html(),
+            "mahasiswa.kurikulum": kurikulum_html(),
+        }
+
+        def livewire(u, k):
+            # server answers only the component that was committed
+            name = json.loads(k["json"]["components"][0]["snapshot"])["memo"]["name"]
+            return FakeResponse(lw_response({name: rendered[name]}), content_type="json")
+
+        return make_handlers(pages=pages, livewire=livewire)
+
+    def test_all_tabs(self, monkeypatch):
+        client, _ = open_client(monkeypatch, self._handlers())
+        d = client.get_biodata()
+
+        assert set(d) == {"biodata", "rwyt_akademik", "rwyt_registrasi",
+                          "kurikulum", "rencana_studi", "mbkm"}
+        assert all(e["error"] is None for e in d.values())
+
+        bio = d["biodata"]
+        assert bio["nama"] == "MAHASISWA CONTOH"
+        assert bio["nim"] == "3337000001"
+        assert bio["status"] == "Aktif"
+        assert bio["prodi"] == "INFORMATIKA"
+        assert bio["angkatan"] == "2024"
+        assert bio["dosen_wali"] == "Dosen Wali Contoh, S.Kom., M.T.I"
+        assert bio["detail"]["nim"] == "3337000001"
+        assert bio["detail"]["nik"] == "3300000000000001"
+        assert bio["detail"]["email"] == "mahasiswa.contoh@student.untirta.ac.id"
+        assert bio["detail"]["jenis_kelamin"] == "Laki-laki"
+        assert bio["detail"]["ttl"] == "Serang, 1 Januari 2006"
+        assert bio["detail"]["status_kawin"] == "-"
+
+        sem = d["rwyt_akademik"]["semesters"][0]
+        assert sem["semester"] == "20251"
+        assert sem["total_sks"] == "20 SKS"
+        assert sem["ips"] == 3.58
+        assert sem["rows"][0]["nama_mk"] == "Mata Kuliah Satu"
+        assert sem["rows"][0]["nilai_huruf"] == "B+"
+
+        kur = d["kurikulum"]["semesters"][0]
+        assert kur["semester"] == "1"
+        assert kur["rows"][0]["kode_mk"] == "UNI600101"
+        assert kur["rows"][0]["nama_mk"] == "Pendidikan Agama Sudah ditempuh"
+        assert kur["rows"][0]["wajib"] == "Ya"
+
+        assert d["rwyt_registrasi"]["rows"][0]["semester_ke"] == "1"
+        assert d["rwyt_registrasi"]["rows"][0]["jumlah"] == "Rp1.000.000"
+        assert d["rencana_studi"]["rows"][0]["kode_mk"] == "INF600001"
+        assert d["rencana_studi"]["rows"][0]["nama_kelas"] == "#2600000001"
+        assert d["mbkm"]["rows"] == []  # placeholder row dropped
+
+    def test_tabs_arg_fetches_only_requested(self, monkeypatch):
+        client, _ = open_client(monkeypatch, self._handlers())
+        d = client.get_biodata(tab_keys=["mbkm"])
+        assert set(d) == {"mbkm"}
+        assert d["mbkm"]["error"] is None
 
 
