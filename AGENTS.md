@@ -27,8 +27,8 @@ No lint/typecheck config exists — pytest is the only gate.
 
 - `.env` at repo root holds real credentials (EMAIL/PASSWORD/SEMESTER). Never commit, print, or echo it.
 - `.siakang_session_*.json` (from `SiakangClient(session_file=True)`) hold live login cookies — bearer credentials. Already gitignored; never print or commit them.
-- `.siakang_class_cache.json` (default `FileCache` path) is a generated cache artifact, not source.
 - The library **replays Livewire calls** rather than using a browser: parses `wire:snapshot` JSON from HTML via regex, POSTs property updates to `/livewire/update`, and reproduces `__lazyLoad` commits for detail pages/tabs (see `siakang/client.py`). Parsing is regex-based and brittle to upstream HTML changes — if a method breaks, suspect the page structure changed, not the logic.
 - Login happens once in `SiakangClient.__enter__` (CSRF token from `/auth/login`, then POST credentials); all subsequent requests reuse that session's cookies. A failed login redirects back to `/auth/login` with HTTP 200 — status alone doesn't indicate failure.
-- Cloudflare intermittently serves challenge pages; `_get_page` retries once after 1s. Preserve that behavior when touching fetch paths.
+- All `FetcherSession` creations pin `impersonate="chrome136"` — the bare `"chrome"` default now gets a 403 from Cloudflare on `/auth/login` (login dies with "CSRF token not found"). Don't drop the kwarg; re-check if the upstream default or fingerprinting changes.
+- Cloudflare intermittently serves challenge pages (and 403s); `_get_page` and the login-page fetch each retry once after 1s. Preserve that behavior when touching fetch paths.
 - Public API surface is re-exported in `siakang/__init__.py` (`__all__`) — add new public names there too.
