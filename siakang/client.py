@@ -1,7 +1,4 @@
-"""HTTP client for Siakang Untirta.
-
-All Livewire interactions are performed directly against /livewire/update.
-"""
+"""HTTP client for Siakang Untirta (Livewire calls replayed over plain HTTP)."""
 
 import hashlib
 import json
@@ -22,6 +19,16 @@ PARALLEL_DETAIL_WORKERS = 4
 
 TIME_RE = re.compile(r"\d{1,2}:\d{2}\s*-\s*\d{1,2}:\d{2}")
 TABS = ["rps_bahan_ajar", "peserta", "jurnal_perkuliahan", "rekap_jurnal_perkuliahan"]
+BIODATA_TABS = ["biodata", "rwyt_akademik", "rwyt_registrasi", "kurikulum", "rencana_studi", "mbkm"]
+# components rendered per biodata tab (see get_biodata)
+_BIODATA_COMPONENTS = {
+    "biodata": "mahasiswa.detail",
+    "rwyt_akademik": "mahasiswa.riwayat-akademik",
+    "rwyt_registrasi": "mahasiswa.riwayat-registrasi",
+    "kurikulum": "mahasiswa.kurikulum",
+    "rencana_studi": "mahasiswa.list-rencana-studi",
+    "mbkm": "mahasiswa.list-mbkm",
+}
 
 
 class SiakangError(Exception):
@@ -59,8 +66,7 @@ def _to_float(value: str) -> float | None:
 
 
 def _to_snake(key: str) -> str:
-    """snake_case a human heading: 'Wali Setuju' -> 'wali_setuju',
-    'RPS Referensi' -> 'rps_referensi', 'Ruang dan Waktu' -> 'ruang_dan_waktu'."""
+    """Snake-case a human heading, e.g. 'Wali Setuju' -> 'wali_setuju'."""
     words = re.findall(r"[A-Za-z0-9]+", key)
     return "_".join(words).lower()
 
@@ -69,8 +75,7 @@ _NIM_RE = re.compile(r"^(.*\S)\s+(\d{8,})$")
 
 
 def _split_peserta_nim(tables: list[list[dict]]) -> list[list[dict]]:
-    """Split 'Nama 3337000001' cells into nama / nim keys and keep nim
-    directly after nama in every table that has both."""
+    """Split 'Nama 3337000001' cells into nama/nim keys (nim right after nama)."""
     for table in tables:
         if not any("nim" in row for row in table):
             split = False
@@ -92,12 +97,13 @@ def _split_peserta_nim(tables: list[list[dict]]) -> list[list[dict]]:
 
 
 def _parse_tables(html: str) -> list[list[dict]]:
-    """Extract every HTML table as a list of records (list of row dicts)."""
+    """Extract every HTML table as a list of records."""
     tables = []
     for t in Selector(html).css("table"):
         headers = [_clean(th) for th in t.css("th")]
+        # kurikulum rows put the course code in a <th> inside tbody, not a <td>
         rows = [
-            [_clean(td) for td in tr.css("td")]
+            [_clean(td) for td in tr.css("td, th")]
             for tr in t.css("tbody tr")
         ]
         rows = [r for r in rows if any(r)]
@@ -108,13 +114,72 @@ def _parse_tables(html: str) -> list[list[dict]]:
     return tables
 
 
-def _parse_jurnal(html: str) -> list[dict]:
-    """Parse the Jurnal Perkuliahan table, where attendance is a radio group.
+def _parse_biodata_profile(html: str) -> dict:
+    """Parse the biodata tab: profile card + labeled contact fields."""
+    sel = Selector(html)
+    card = sel.css(".col-lg-4 .card-body")
+    card = card[0] if card else sel
+    h4s = card.css("h4.mb-0")
+    nim_ps = [p for p in card.css("p") if _clean(p).isdigit()]
+    def _first(q):
+        els = card.css(q)
+        return _clean(els[0]) if els else ""
+    entry = {
+        "nama": _clean(h4s[0]) if h4s else "",
+        "nim": _clean(nim_ps[0]) if nim_ps else "",
+        # ponytail: status text sits in a <b> whose selector may drift; empty if changed
+        "status": _first("p.my-2 b"),
+        "prodi": _first("button.btn-danger"),
+        "angkatan": _first("button.btn-success"),
+        "dosen_wali": _first("p.font-13"),
+        "detail": {},
+    }
+    for row in sel.css(".d-flex.align-items-start.mt-3"):
+        strong, span = row.css("strong"), row.css("span.text-muted")
+        if strong and span:
+            entry["detail"][_to_snake(_clean(strong[0]))] = _clean(span[0])
+    return entry
 
-    Status Kehadiran is a row of four radios (Hadir/Izin/Sakit/Tanpa Alasan);
-    the selected one is the ``checked`` radio. Keterangan is a free-text cell
-    that shows ``-`` by default. Other columns keep their visible text.
-    """
+
+def _parse_biodata_cards(html: str) -> list[dict]:
+    """Parse per-semester cards (heading + summary <p>s + one table each)."""
+    sel = Selector(html)
+    out = []
+    for card in sel.css(".card"):
+        h5s = card.css("h5")
+        tables = card.css("table")
+        if not h5s or not tables:
+            continue
+        m = re.search(r"Semester\s+(\S+)", _clean(h5s[0]))
+        if not m:
+            continue
+        entry = {"semester": m.group(1)}
+        for p in card.css("p"):
+            txt = _clean(p)
+            if ":" not in txt:
+                continue
+            label, _, value = txt.partition(":")
+            label, value = label.strip(), value.strip()
+            if label.lower().startswith("total sks"):
+                entry["total_sks"] = value
+            elif label.lower() == "ips":
+                entry["ips"] = _to_float(value)
+        entry["rows"] = [r for t in _parse_tables(str(tables[0])) for r in t]
+        out.append(entry)
+    return out
+
+
+def _table_rows(html: str) -> list[dict]:
+    """Flatten all tables in a fragment, dropping 'Data tidak tersedia' rows."""
+    rows = [r for t in _split_peserta_nim(_parse_tables(html)) for r in t]
+    # an empty table renders one placeholder cell ("Data tidak tersedia. ...")
+    placeholder = re.compile(r"data tidak tersedia|tidak ada data|belum ada data")
+    return [r for r in rows
+            if not any(placeholder.search(str(v).strip().lower()) for v in r.values())]
+
+
+def _parse_jurnal(html: str) -> list[dict]:
+    """Parse the Jurnal table (attendance = the checked radio of each row)."""
     rows = []
     for tr in Selector(html).css("tbody tr"):
         tds = tr.css("td")
@@ -141,13 +206,7 @@ def _parse_jurnal(html: str) -> list[dict]:
 
 
 def _parse_jurnal_meta(html: str) -> dict:
-    """Extract the dropdowns/textarea at the top of the Jurnal tab.
-
-    ``pertemuan`` lists every meeting option {id, label}; ``kuliah_id`` is the
-    selected one ('' = "Pilih Pertemuan"). ``topik`` is the lecture topic text
-    and ``rps_materi`` the selected RPS Materi label — both are set by the
-    lecturer, so they may be empty.
-    """
+    """Extract the Jurnal tab's meeting picker, topic and RPS Materi selection."""
     sel = Selector(html)
     meta: dict = {"pertemuan": [], "kuliah_id": "", "topik": "", "rps_materi": ""}
 
@@ -169,12 +228,7 @@ def _parse_jurnal_meta(html: str) -> dict:
 
 
 def _parse_rps_sections(html: str) -> dict[str, list[dict]]:
-    """Split the RPS & Bahan Ajar tab into its named sections (h4 headings).
-
-    Every ``<h4 class="header-title">`` heading opens a section. Tables inside
-    become records; non-table content (Bahan Ajar link cards) becomes records
-    too. Sections stay present even when empty (empty list).
-    """
+    """Split the RPS tab into sections by its <h4 class=header-title> headings."""
     sections: dict[str, list[dict]] = {}
     parts = re.split(r'<h4[^>]*class="header-title"[^>]*>(.*?)</h4>', html, flags=re.S)
     for i in range(1, len(parts), 2):
@@ -204,15 +258,7 @@ def _parse_rps_sections(html: str) -> dict[str, list[dict]]:
 class SiakangClient:
     def __init__(self, email: str, password: str,
                  session_file: str | Path | bool | None = None):
-        """
-        session_file: persist login cookies so later runs skip the login round-trip.
-               True  -> default path derived from the email hash, so each account
-                        gets its own file and sessions never collide.
-               path  -> that exact file (shared across accounts = they overwrite
-                        each other; don't do that for different accounts).
-               None  -> disabled (default).
-               The file holds a bearer credential — keep it out of git.
-        """
+        """Store credentials; session_file optionally persists login cookies."""
         self.email = email
         self.password = password
         self.session_file = session_file
@@ -228,7 +274,7 @@ class SiakangClient:
         return Path(self.session_file)
 
     def _restore_session(self) -> bool:
-        """Load saved cookies and verify they still authenticate us."""
+        """Try saved cookies; return True if they still authenticate."""
         try:
             cookies = json.loads(self._session_cookie_path().read_text())
             jar = self._session._curl_session.cookies
@@ -253,13 +299,21 @@ class SiakangClient:
             pass
 
     def __enter__(self):
-        self._session = FetcherSession().__enter__()
+        # ponytail: bare "chrome" impersonation gets a 403 from Cloudflare here;
+        # pinned version works. Re-check if upstream fixes/default changes.
+        self._session = FetcherSession(impersonate="chrome136").__enter__()
         self._csrf = ""
         try:
             if self.session_file and self._restore_session():
                 return self
+            # login page can hit a transient Cloudflare 403; retry once like _get_page
             page = self._session.get(f"{BASE}/auth/login")
             tokens = page.css('input[name="_token"]')
+            if not tokens:
+                import time as _time
+                _time.sleep(1)
+                page = self._session.get(f"{BASE}/auth/login")
+                tokens = page.css('input[name="_token"]')
             if not tokens:
                 raise SiakangUpstreamError("Failed to open login page (CSRF token not found)")
             self._session.post(
@@ -329,23 +383,13 @@ class SiakangClient:
 
     @staticmethod
     def _lazy_load_markers(raw: str) -> dict[int, str]:
-        """Locate Livewire lazy-load triggers: ``$wire.__lazyLoad('<b64>')``.
-
-        Returns {position in html: base64 mount params}. The surrounding quotes
-        may appear literally or HTML-escaped (&#039;) depending on context.
-        """
+        """Map each __lazyLoad trigger position to its base64 mount params."""
         return {m.start(): m.group(1)
                 for m in re.finditer(r'__lazyLoad\((?:&#039;|&quot;|[\x27\x22])([A-Za-z0-9+/=]+)(?:&#039;|&quot;|[\x27\x22])\)', raw)}
 
     def _hydrate_lazy(self, url: str, segment: str, depth: int = 0,
                       session=None, token: str | None = None, owner: str | None = None) -> dict[str, str]:
-        """Run __lazyLoad commits for every lazy component inside an html fragment.
-
-        Each trigger belongs to the nearest preceding wire:snapshot element.
-        Lazy renders may themselves contain further lazy children, so this
-        recurses (bounded by depth). Returns {component name: concatenated html}.
-        owner: only hydrate markers whose owning component has this name.
-        """
+        """Run __lazyLoad commits for lazy components in a fragment; {name: html}."""
         rendered = {}
         if depth > 4 or not segment:
             return rendered
@@ -381,11 +425,7 @@ class SiakangClient:
     def _wire_commit(self, url: str, snapshot: str, updates: dict | None = None,
                      calls: list | None = None, session=None, token: str | None = None,
                      return_snapshots: bool = False) -> str | tuple[str, dict[str, str]]:
-        """Single-component livewire commit; returns the rendered html.
-
-        return_snapshots: also return {component name: fresh snapshot string}
-        for every component in the response (usable for follow-up commits).
-        """
+        """POST one Livewire component update; return its rendered html."""
         payload = {
             "_token": token if token is not None else getattr(self, "_csrf", ""),
             "components": [{
@@ -433,11 +473,7 @@ class SiakangClient:
     # -- semesters -------------------------------------------------------------
 
     def list_semesters(self) -> list[dict]:
-        """All semesters as [{code, name, id, active}, ...].
-
-        Fetched once per client instance and cached; the semester list of an
-        account doesn't change within a session.
-        """
+        """All semesters as [{code, name, id, active}], cached per client."""
         if self._semesters_cache is None:
             self._semesters_cache = self._fetch_semesters()
         return [dict(s) for s in self._semesters_cache]
@@ -492,17 +528,7 @@ class SiakangClient:
         )
 
     def get_grades(self, semester: str | None = None) -> dict:
-        """Study results from /hasil-studi.
-
-        semester: semester code (e.g. '20251'). None = whatever semester is
-                currently selected in this session (the account's active one on a
-                fresh login).
-        Nilai/Mutu/IP/IPK are empty until the lecturer publishes the grades.
-
-        Returns {"ip": float | None, "ipk": float | None, "courses": [...]}
-        where each course has: no, schedule_code, name, code, credits,
-        lecturers, score, letter.
-        """
+        """Study results (ip/ipk/courses) from /hasil-studi for a semester."""
         if semester is not None:
             self._select_semester(semester)
 
@@ -541,15 +567,7 @@ class SiakangClient:
     # -- schedule ---------------------------------------------------------------
 
     def get_schedule(self, semester: str | None = None, detail: bool = False) -> list[dict]:
-        """The student's class schedule.
-
-        semester: semester code (e.g. '20261'). None = account's active semester.
-        detail: when True each row gains a 'detail' field containing the full
-                course-detail page (header + all tabs). Much slower — one extra
-                page per course.
-
-        Returns a list of dicts; see README for the exact shape.
-        """
+        """Class schedule rows; detail=True also fetches each course detail page."""
         if semester is not None:
             self._select_semester(semester)
 
@@ -578,8 +596,7 @@ class SiakangClient:
         return courses
 
     def _enrich_with_details(self, courses: list[dict]) -> list[dict]:
-        """Attach a 'detail' key per course. Fetches all detail pages in
-        parallel (one throwaway session per thread) instead of one by one."""
+        """Attach a 'detail' key per course, fetching detail pages in parallel."""
         if len(courses) <= 1:
             for c in courses:
                 c["detail"] = self.get_detail(c["schedule_id"])
@@ -587,7 +604,7 @@ class SiakangClient:
         cookies = self._session._curl_session.cookies.get_dict()
 
         def fetch(course: dict) -> dict:
-            sess = FetcherSession().__enter__()
+            sess = FetcherSession(impersonate="chrome136").__enter__()
             try:
                 for name, value in cookies.items():
                     sess._curl_session.cookies.set(name, value)
@@ -602,15 +619,7 @@ class SiakangClient:
 
     def get_detail(self, schedule_id: str, tab_keys: list[str] | None = None,
                    kuliah_id: str | None = None, session=None) -> dict:
-        """Full detail page for one course offering: header + selected tabs.
-
-        tab_keys: tab keys to fetch; None = all tabs (see TABS). The header
-                  card is always fetched. Fetched tabs still appear under
-                  their key.
-        kuliah_id: Jurnal tab meeting id (from the tab's ``pertemuan`` list).
-                  None = the default "Pilih Pertemuan" state. Setting it
-                  re-renders that meeting's attendance table.
-        """
+        """One course detail page: header card + selected tabs (default all)."""
         href = f"{BASE}/jadwal_perkuliahan/detail/{schedule_id}"
         raw = self._get_page(href, f"{BASE}/jadwal_perkuliahan", session=session)
 
@@ -671,8 +680,7 @@ class SiakangClient:
 
     def _render_jurnal_meeting(self, href: str, jurnal_html: str, kuliah_id: str,
                                session=None) -> str:
-        """Select a Jurnal Perkuliahan meeting: mount the lazy journal component
-        then update its ``kuliah_id`` property. Returns the re-rendered html."""
+        """Re-render the Jurnal tab for one meeting (mount lazy, then set kuliah_id)."""
         comps = [
             (m.start(), unescape(m.group(2)))
             for m in re.finditer(r'wire:snapshot=(["\'])(.*?)\1', jurnal_html, re.S)
@@ -696,6 +704,31 @@ class SiakangClient:
                                             session=session, return_snapshots=True)
                 return html
         return jurnal_html
+
+    # -- biodata ---------------------------------------------------------------
+
+    def get_biodata(self, tab_keys: list[str] | None = None) -> dict:
+        """Student biodata tabs from /biodata-mahasiswa (default all BIODATA_TABS)."""
+        out = {}
+        for tab in (BIODATA_TABS if tab_keys is None else tab_keys):
+            entry = {"error": None}
+            try:
+                href = f"{BASE}/biodata-mahasiswa?tab={tab}"
+                raw = self._get_page(href, f"{BASE}/dashboard/dashboard-akademik")
+                raw = re.sub(r"<script.*?</script>", "", raw, flags=re.S)
+                # rencana_studi/mbkm render server-side; the other tabs are lazy
+                frag = "\n".join(self._hydrate_lazy(href, raw).values()) or raw
+                if tab == "biodata":
+                    entry.update(_parse_biodata_profile(frag))
+                elif tab in ("rwyt_akademik", "kurikulum"):
+                    entry["semesters"] = _parse_biodata_cards(frag)
+                else:
+                    entry["rows"] = _table_rows(frag)
+            except SiakangError as e:
+                entry["error"] = str(e)
+            out[tab] = entry
+        return out
+
     # -- parsing ---------------------------------------------------------------
 
     @staticmethod

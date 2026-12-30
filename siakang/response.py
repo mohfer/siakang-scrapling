@@ -1,15 +1,4 @@
-"""Consistent API response envelope: {code, message, data}.
-
-Wrap any client call with the ``api_response`` decorator (or build an
-``ApiResponse`` directly) so every consumer of this library receives the
-same shape, whether the call succeeded or failed:
-
-    {"code": 200, "message": "Success", "data": [...]}
-
-Error codes mirror HTTP semantics:
-    200 success · 400 bad request/usage · 401 auth failed
-    404 not found · 500 unexpected error · 502 Siakang upstream failure
-"""
+"""ApiResponse envelope: {code, message, data} for every client call."""
 
 from functools import wraps
 from typing import Any
@@ -51,14 +40,7 @@ def success(data: Any = None, message: str = "Success") -> ApiResponse:
 
 
 def api_response(func):
-    """Decorator turning a siakang call into an ApiResponse.
-
-    Usage:
-        @api_response
-        def fetch_schedule(email, password, semester):
-            with SiakangClient(email, password) as c:
-                return c.get_schedule(semester)
-    """
+    """Decorator: run a siakang call, return ApiResponse instead of raising."""
 
     @wraps(func)
     def wrapper(*args, **kwargs) -> ApiResponse:

@@ -2,6 +2,7 @@
 
 from .client import (
     BASE,
+    BIODATA_TABS,
     TABS,
     PARALLEL_DETAIL_WORKERS,
     SiakangAuthError,
@@ -21,6 +22,7 @@ __all__ = [
     "ApiResponse",
     "api_response",
     "BASE",
+    "BIODATA_TABS",
     "TABS",
     "PARALLEL_DETAIL_WORKERS",
 ]
