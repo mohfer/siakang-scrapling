@@ -36,20 +36,25 @@ def main():
         data = response.data
         if "biodata" in data:
             bio = data["biodata"]
-            print(f"{bio['nama']} ({bio['nim']}) — {bio['status']}")
-            print(f"Prodi: {bio['prodi']} | Angkatan: {bio['angkatan']} | Dosen Wali: {bio['dosen_wali']}")
-            for key, value in bio["detail"].items():
-                print(f"{key}: {value}")
+            if bio["error"]:
+                print(f"biodata: error — {bio['error']}")
+            else:
+                print(f"{bio['nama']} ({bio['nim']}) — {bio['status']}")
+                print(f"Prodi: {bio['prodi']} | Angkatan: {bio['angkatan']} | Dosen Wali: {bio['dosen_wali']}")
+                for key, value in bio["contact"].items():
+                    print(f"{key}: {value}")
         for tab in ("rwyt_akademik", "kurikulum"):
             if tab in data:
-                for sem in data[tab]["semesters"]:
-                    print(f"\n{tab} semester {sem['semester']}: {len(sem['rows'])} rows")
+                entry = data[tab]
+                if entry["error"]:
+                    print(f"\n{tab}: error — {entry['error']}")
+                else:
+                    for sem in entry["semesters"]:
+                        print(f"\n{tab} semester {sem['semester']}: {len(sem['rows'])} rows")
         for tab in ("rwyt_registrasi", "rencana_studi", "mbkm"):
             if tab in data:
-                print(f"\n{tab}: {len(data[tab]['rows'])} rows")
-        for tab, entry in data.items():
-            if entry["error"]:
-                print(f"{tab}: error — {entry['error']}")
+                entry = data[tab]
+                print(f"\n{tab}: {len(entry['rows'])} rows" + (f" (error: {entry['error']})" if entry["error"] else ""))
     print(f"\nElapsed: {time.perf_counter() - start:.2f}s")
 
 

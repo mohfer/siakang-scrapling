@@ -17,13 +17,13 @@ def fetch_schedule(email: str, password: str, semester: str | None, detail: bool
 
 
 def main():
+    load_dotenv()
     parser = argparse.ArgumentParser(description="Scrape Siakang class schedule")
     parser.add_argument("--semester", default=os.getenv("SEMESTER"), help="Semester code, e.g. 20252")
     parser.add_argument("--detail", action="store_true", help="Include full detail pages for every course (fetched in parallel)")
     parser.add_argument("--json", action="store_true", help="Output full JSON instead of a compact table")
     args = parser.parse_args()
 
-    load_dotenv()
     email, password = os.getenv("EMAIL"), os.getenv("PASSWORD")
     if not (email and password):
         raise SystemExit("EMAIL/PASSWORD not set in .env")
@@ -38,8 +38,9 @@ def main():
     else:
         # same loop as docs/guide/getting-started.md §3
         for row in response.data:
-            sesi = row["schedules"][0]
-            print(f"{row['code']} {row['name']} — {sesi['day']} {sesi['time']}")
+            sesi = row["schedules"][0] if row["schedules"] else None
+            when = f"{sesi['day']} {sesi['time']}" if sesi else "(no session parsed)"
+            print(f"{row['code']} {row['name']} — {when}")
     print(f"\nElapsed: {time.perf_counter() - start:.2f}s")
 
 

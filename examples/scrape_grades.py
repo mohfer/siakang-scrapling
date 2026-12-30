@@ -17,12 +17,12 @@ def fetch_grades(email: str, password: str, semester: str | None):
 
 
 def main():
+    load_dotenv()
     parser = argparse.ArgumentParser(description="Scrape Siakang study results")
     parser.add_argument("--semester", default=os.getenv("SEMESTER"), help="Semester code, e.g. 20251")
     parser.add_argument("--json", action="store_true", help="Output full JSON instead of a compact table")
     args = parser.parse_args()
 
-    load_dotenv()
     email, password = os.getenv("EMAIL"), os.getenv("PASSWORD")
     if not (email and password):
         raise SystemExit("EMAIL/PASSWORD not set in .env")

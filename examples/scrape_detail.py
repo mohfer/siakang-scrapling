@@ -50,11 +50,14 @@ def main():
         for key, value in detail["header"].items():
             print(f"{key}: {value}")
         for tab, entry in detail["tabs"].items():
+            suffix = f" (error: {entry['error']})" if entry["error"] else ""
             if "rows" in entry:
-                print(f"\n{tab}: {len(entry['rows'])} rows" + (f" (error: {entry['error']})" if entry["error"] else ""))
-            else:
+                print(f"\n{tab}: {len(entry['rows'])} rows{suffix}")
+            elif "sections" in entry:
                 counts = ", ".join(f"{k}={len(v)}" for k, v in entry["sections"].items())
-                print(f"\n{tab}: sections {counts}" + (f" (error: {entry['error']})" if entry["error"] else ""))
+                print(f"\n{tab}: sections {counts}{suffix}")
+            else:
+                print(f"\n{tab}: {suffix.strip()}")
     print(f"\nElapsed: {time.perf_counter() - start:.2f}s")
 
 
