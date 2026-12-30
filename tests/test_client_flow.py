@@ -304,14 +304,13 @@ class TestGetSchedule:
         with pytest.raises(SiakangUpstreamError, match="Livewire components changed"):
             client.get_schedule()
 
-    def test_empty_cards_fragment_raises_upstream_error(self, monkeypatch):
+    def test_empty_cards_fragment_returns_empty_list(self, monkeypatch):
         def livewire(u, k):
             return FakeResponse(lw_response({"jadwal.toggle-jadwal": "",
                                              "mahasiswa.jadwal-mahasiswa": "<div>no cards</div>"}),
                                 content_type="json")
         client, _ = open_client(monkeypatch, self._handlers(livewire_override=livewire))
-        with pytest.raises(SiakangUpstreamError, match="list view switch failed"):
-            client.get_schedule()
+        assert client.get_schedule() == []
 
 
 class TestGetGrades:
@@ -351,8 +350,12 @@ class TestGetGrades:
 
 
 class TestGetDetail:
-    def _handlers(self, rps_html=RPS_SECTIONS_HTML):
+    def _handlers(self, rps_html=RPS_SECTIONS_HTML, livewire_override=None):
         def livewire(u, k):
+            if livewire_override is not None:
+                resp = livewire_override(u, k)
+                if resp is not None:
+                    return resp
             body = k["json"]
             comp = body["components"][0]
             snap = json.loads(comp["snapshot"])
@@ -431,6 +434,25 @@ class TestGetDetail:
         # tabs without dedicated lazy handler fall back gracefully (no crash)
         assert all("error" in entry for entry in d["tabs"].values())
 
+    def test_partial_tab_failure_keeps_stable_shape(self, monkeypatch):
+        def fail_jurnal(u, k):
+            if k["json"]["components"][0].get("updates", {}).get("active_menu") == "jurnal_perkuliahan":
+                return FakeResponse("err", status=500, content_type="json")
+            return None  # fall through to the default handler
+
+        client, _ = open_client(monkeypatch, self._handlers(livewire_override=fail_jurnal))
+        d = client.get_detail(SCHEDULE_ID, tab_keys=["peserta", "jurnal_perkuliahan"])
+        assert d["tabs"]["peserta"]["error"] is None
+        assert d["tabs"]["peserta"]["rows"]
+        bad = d["tabs"]["jurnal_perkuliahan"]
+        assert bad["error"] and bad["error_type"] == "SiakangUpstreamError"
+        assert bad["rows"] == [] and bad["pertemuan"] == [] and bad["kuliah_id"] is None
+
+    def test_unknown_tab_raises(self, monkeypatch):
+        client, _ = open_client(monkeypatch, self._handlers())
+        with pytest.raises(SiakangError, match="Unknown detail tab"):
+            client.get_detail(SCHEDULE_ID, tab_keys=["tidak_ada"])
+
 
 class TestBiodata:
     def _handlers(self, *, mbkm=None):
@@ -488,16 +510,16 @@ class TestBiodata:
         assert bio["prodi"] == "INFORMATIKA"
         assert bio["angkatan"] == "2024"
         assert bio["dosen_wali"] == "Dosen Wali Contoh, S.Kom., M.T.I"
-        assert bio["detail"]["nim"] == "3337000001"
-        assert bio["detail"]["nik"] == "3300000000000001"
-        assert bio["detail"]["email"] == "mahasiswa.contoh@student.untirta.ac.id"
-        assert bio["detail"]["jenis_kelamin"] == "Laki-laki"
-        assert bio["detail"]["ttl"] == "Serang, 1 Januari 2006"
-        assert bio["detail"]["status_kawin"] == "-"
+        assert bio["contact"]["nim"] == "3337000001"
+        assert bio["contact"]["nik"] == "3300000000000001"
+        assert bio["contact"]["email"] == "mahasiswa.contoh@student.untirta.ac.id"
+        assert bio["contact"]["jenis_kelamin"] == "Laki-laki"
+        assert bio["contact"]["ttl"] == "Serang, 1 Januari 2006"
+        assert bio["contact"]["status_kawin"] == "-"
 
         sem = d["rwyt_akademik"]["semesters"][0]
         assert sem["semester"] == "20251"
-        assert sem["total_sks"] == "20 SKS"
+        assert sem["total_sks"] == 20
         assert sem["ips"] == 3.58
         assert sem["rows"][0]["nama_mk"] == "Mata Kuliah Satu"
         assert sem["rows"][0]["nilai_huruf"] == "B+"
@@ -519,5 +541,17 @@ class TestBiodata:
         d = client.get_biodata(tab_keys=["mbkm"])
         assert set(d) == {"mbkm"}
         assert d["mbkm"]["error"] is None
+
+    def test_unknown_tab_raises(self, monkeypatch):
+        client, _ = open_client(monkeypatch, self._handlers())
+        with pytest.raises(SiakangError, match="Unknown biodata tab"):
+            client.get_biodata(tab_keys=["jadwal"])
+
+    def test_all_tabs_failed_raises_upstream_error(self, monkeypatch):
+        pages = {f"{BASE}/biodata-mahasiswa?tab=mbkm":
+                 FakeResponse("err", status=500)}
+        client, _ = open_client(monkeypatch, make_handlers(pages=pages))
+        with pytest.raises(SiakangUpstreamError, match="All biodata tabs failed"):
+            client.get_biodata(tab_keys=["mbkm"])
 
 

@@ -72,11 +72,11 @@ class TestParseCards:
         (c,) = SiakangClient._parse_cards(Selector(html))
         assert c["credits"] is None
 
-    def test_missing_detail_link_gives_empty_id(self):
+    def test_missing_detail_link_gives_none_id(self):
         from scrapling.parser import Selector
         html = CARD_HTML.replace("/jadwal_perkuliahan/detail/abc123", "#")
         (c,) = SiakangClient._parse_cards(Selector(html))
-        assert c["schedule_id"] == ""
+        assert c["schedule_id"] is None
 
     def test_card_without_h5_skipped(self):
         from scrapling.parser import Selector
@@ -173,12 +173,12 @@ class TestHelpers:
         )
         out = _parse_jurnal(html)
         assert out == [{
-            "no": "1",
+            "no": 1,
             "nama": "MAHASISWA CONTOH",
             "nim": "3337000001",
             "status_registrasi": "Aktif",
             "status_kehadiran": "Tanpa Alasan",
-            "keterangan": "-",
+            "keterangan": "-",  # the cell literally contains '-' upstream
         }]
 
     def test_parse_jurnal_meta_picker_topic_and_rps_materi(self):

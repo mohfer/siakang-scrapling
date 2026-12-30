@@ -60,14 +60,16 @@ class TestEnvelope:
         assert (r.code, r.ok) == (502, False)
         assert "500" in r.message
 
-    def test_usage_error_maps_to_400(self):
+    def test_usage_error_maps_to_500(self):
         r = _usage()
-        assert r.code == 400
+        assert r.code == 500
+        assert "Client is not open" in r.message
 
     def test_unexpected_is_sanitised_to_500(self):
         r = _boom()
         assert r.code == 500
-        assert "oops" in r.message
+        assert "oops" not in r.message
+        assert r.data is None
 
     def test_kwargs_and_wraps_preserved(self):
         @api_response

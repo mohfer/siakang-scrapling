@@ -213,6 +213,7 @@ class TestScheduleWithDetail:
         load_dotenv(".env")
         client = SiakangClient(email=os.getenv("EMAIL"),
                                password=os.getenv("PASSWORD")).__enter__()
-        d = client.get_detail(SCHEDULE_ID)
-        # every tab reports the upstream error instead of raising
-        assert all(entry["error"] for entry in d["tabs"].values())
+        # every tab failed -> aggregate raise (envelope must not report fake 200)
+        with pytest.raises(SiakangUpstreamError, match="All detail tabs failed"):
+            client.get_detail(SCHEDULE_ID)
+        client.__exit__(None, None, None)
